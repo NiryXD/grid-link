@@ -1,0 +1,204 @@
+{
+  "generated": "2026-11-14 20:43",
+  "local_test": false,
+  "false_alarm_target": 0.01,
+  "bb84_limit": 0.11,
+  "links": [
+    {
+      "name": "qBraid QIR simulator (perfect)",
+      "device": "qbraid:qbraid:sim:qir-sv",
+      "kind": "simulator",
+      "jobs": [
+        {
+          "block": 0,
+          "job_id": "qbraid:qbraid:sim:qir-sv-ae95-qjob-6af87c4fc8f5265fb3f1b4ef",
+          "reused": true,
+          "errors": 0,
+          "compared": 1200
+        },
+        {
+          "block": 1,
+          "job_id": "qbraid:qbraid:sim:qir-sv-ae95-qjob-6af87c5fc8f5265fb3f1b4fa",
+          "reused": true,
+          "errors": 0,
+          "compared": 1800
+        }
+      ],
+      "errors": 0,
+      "compared": 3000,
+      "failed": [],
+      "qber": 0.0,
+      "ci95": [
+        1.0842021724855044e-19,
+        0.0012788956648046956
+      ],
+      "alarm": {
+        "200": {
+          "n_test": 200,
+          "alarm_errors": 1,
+          "alarm_rate": 0.005,
+          "false_alarm_rate": 1.9999998010000256e-07,
+          "spy_hidden_up_to": 0.02,
+          "key_left_after_cleanup": 1.0,
+          "qkd_ok": true
+        },
+        "1000": {
+          "n_test": 1000,
+          "alarm_errors": 1,
+          "alarm_rate": 0.001,
+          "false_alarm_rate": 9.999995005001946e-07,
+          "spy_hidden_up_to": 0.004,
+          "key_left_after_cleanup": 1.0,
+          "qkd_ok": true
+        }
+      }
+    },
+    {
+      "name": "IonQ simulator (Aria noise)",
+      "device": "ionq:ionq:sim:simulator",
+      "kind": "simulator",
+      "jobs": [
+        {
+          "block": 0,
+          "job_id": "ionq:ionq:sim:simulator-ae95-qjob-6af87c6ac8f5265fb3f1b504",
+          "reused": true,
+          "errors": 0,
+          "compared": 1200
+        },
+        {
+          "block": 1,
+          "job_id": "ionq:ionq:sim:simulator-ae95-qjob-6af87c7bc8f5265fb3f1b50a",
+          "reused": true,
+          "errors": 1,
+          "compared": 1800
+        }
+      ],
+      "errors": 1,
+      "compared": 3000,
+      "failed": [],
+      "qber": 0.0003333333333333333,
+      "ci95": [
+        5.884242821930163e-05,
+        0.0018858673061421909
+      ],
+      "alarm": {
+        "200": {
+          "n_test": 200,
+          "alarm_errors": 2,
+          "alarm_rate": 0.01,
+          "false_alarm_rate": 0.0021161767810252067,
+          "spy_hidden_up_to": 0.038692461641094064,
+          "key_left_after_cleanup": 0.991337865766415,
+          "qkd_ok": true
+        },
+        "1000": {
+          "n_test": 1000,
+          "alarm_errors": 3,
+          "alarm_rate": 0.003,
+          "false_alarm_rate": 0.004806567790704974,
+          "spy_hidden_up_to": 0.010673782521681122,
+          "key_left_after_cleanup": 0.991337865766415,
+          "qkd_ok": true
+        }
+      }
+    },
+    {
+      "name": "IonQ simulator (Forte-1 noise)",
+      "device": "ionq:ionq:sim:simulator",
+      "kind": "simulator",
+      "jobs": [
+        {
+          "block": 0,
+          "job_id": "ionq:ionq:sim:simulator-ae95-qjob-6af8c746c8f5265fb3f206e2",
+          "reused": true,
+          "errors": 0,
+          "compared": 1200
+        },
+        {
+          "block": 1,
+          "job_id": "ionq:ionq:sim:simulator-ae95-qjob-6af8c756c8f5265fb3f206e9",
+          "reused": true,
+          "errors": 0,
+          "compared": 1800
+        }
+      ],
+      "errors": 0,
+      "compared": 3000,
+      "failed": [],
+      "qber": 0.0,
+      "ci95": [
+        1.0842021724855044e-19,
+        0.0012788956648046956
+      ],
+      "alarm": {
+        "200": {
+          "n_test": 200,
+          "alarm_errors": 1,
+          "alarm_rate": 0.005,
+          "false_alarm_rate": 1.9999998010000256e-07,
+          "spy_hidden_up_to": 0.02,
+          "key_left_after_cleanup": 1.0,
+          "qkd_ok": true
+        },
+        "1000": {
+          "n_test": 1000,
+          "alarm_errors": 1,
+          "alarm_rate": 0.001,
+          "false_alarm_rate": 9.999995005001946e-07,
+          "spy_hidden_up_to": 0.004,
+          "key_left_after_cleanup": 1.0,
+          "qkd_ok": true
+        }
+      }
+    },
+    {
+      "name": "Quantinuum H2 emulator",
+      "device": "quantinuum:quantinuum:sim:h2-emulator",
+      "kind": "emulator",
+      "jobs": [
+        {
+          "block": 0,
+          "job_id": "quantinuum:quantinuum:sim:h2-emulator-ae95-qjob-6af87c8bc8f5265fb3f1b510",
+          "reused": true,
+          "errors": 6,
+          "compared": 1200
+        },
+        {
+          "block": 1,
+          "job_id": "quantinuum:quantinuum:sim:h2-emulator-ae95-qjob-6af87cd8c8f5265fb3f1b52c",
+          "reused": true,
+          "errors": 0,
+          "compared": 1800
+        }
+      ],
+      "errors": 6,
+      "compared": 3000,
+      "failed": [],
+      "qber": 0.002,
+      "ci95": [
+        0.0009169177531076662,
+        0.004356862329037811
+      ],
+      "alarm": {
+        "200": {
+          "n_test": 200,
+          "alarm_errors": 3,
+          "alarm_rate": 0.015,
+          "false_alarm_rate": 0.007840530613334961,
+          "spy_hidden_up_to": 0.05220883534136546,
+          "key_left_after_cleanup": 0.9583718573289979,
+          "qkd_ok": true
+        },
+        "1000": {
+          "n_test": 1000,
+          "alarm_errors": 7,
+          "alarm_rate": 0.007,
+          "false_alarm_rate": 0.004485778759591432,
+          "spy_hidden_up_to": 0.020080321285140562,
+          "key_left_after_cleanup": 0.9583718573289979,
+          "qkd_ok": true
+        }
+      }
+    }
+  ]
+}

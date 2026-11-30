@@ -1,0 +1,410 @@
+{
+  "machine": {
+    "cpu": "12th Gen Intel(R) Core(TM) i7-1260P",
+    "cores": 16,
+    "node": "v24.12.0",
+    "platform": "win32"
+  },
+  "date": "2026-11-30T17:07:51.274Z",
+  "speed": [
+    {
+      "label": "ML-KEM-768 keygen",
+      "runs": 500,
+      "median": 1.0688000000000102,
+      "p95": 1.792100000000005,
+      "mean": 1.0922094000000038
+    },
+    {
+      "label": "ML-KEM-768 encapsulate",
+      "runs": 500,
+      "median": 1.3629000000000815,
+      "p95": 2.2561000000000604,
+      "mean": 1.4396909999999998
+    },
+    {
+      "label": "ML-KEM-768 decapsulate",
+      "runs": 500,
+      "median": 1.2247000000002117,
+      "p95": 2.038499999999658,
+      "mean": 1.3362183999999815
+    },
+    {
+      "label": "BB84 simulation (4096 photons)",
+      "runs": 200,
+      "median": 0.6315999999997075,
+      "p95": 1.2534999999998035,
+      "mean": 0.6522905000000196
+    },
+    {
+      "label": "Handshake: ML-KEM + PSK",
+      "runs": 200,
+      "median": 11.898400000000038,
+      "p95": 17.964500000000044,
+      "mean": 12.61698250000002
+    },
+    {
+      "label": "Handshake: ML-KEM + PSK + QKD",
+      "runs": 200,
+      "median": 13.064399999999296,
+      "p95": 17.306899999999587,
+      "mean": 13.46061450000001
+    },
+    {
+      "label": "Failover handshake (QKD alarm)",
+      "runs": 200,
+      "median": 12.66269999999895,
+      "p95": 17.302299999999377,
+      "mean": 13.506518499999938
+    },
+    {
+      "label": "AES-256-GCM seal (180-char message)",
+      "runs": 2000,
+      "median": 0.44980000000032305,
+      "p95": 0.9232000000010885,
+      "mean": 0.5071116000000057
+    },
+    {
+      "label": "AES-256-GCM open (180-char message)",
+      "runs": 2000,
+      "median": 0.45240000000012515,
+      "p95": 0.874100000000908,
+      "mean": 0.5047869500000243
+    },
+    {
+      "label": "OpenPGP RSA-4096 key generation",
+      "runs": 3,
+      "median": 7576.106599999999,
+      "p95": 7809.9985000000015,
+      "mean": 6554.769066666668
+    },
+    {
+      "label": "OpenPGP RSA-4096 encrypt + sign",
+      "runs": 30,
+      "median": 42.760599999994156,
+      "p95": 47.156699999999546,
+      "mean": 43.29339333333289
+    },
+    {
+      "label": "OpenPGP RSA-4096 decrypt + verify",
+      "runs": 30,
+      "median": 46.09019999999873,
+      "p95": 57.098799999999756,
+      "mean": 46.365026666666864
+    }
+  ],
+  "sizes": {
+    "initBodyChars": 1850,
+    "respBodyChars": 1676,
+    "plaintextChars": 174,
+    "sealedBodyChars": 359,
+    "openpgpPlain": 2697,
+    "openpgpSealed": 2973,
+    "openpgpInit": 5015,
+    "openpgpResp": 4775
+  },
+  "failures": [
+    {
+      "failed": [],
+      "failClosed": false,
+      "status": "secure",
+      "families": [
+        "lattice",
+        "symmetric",
+        "physics"
+      ],
+      "keysAgree": true,
+      "canSend": true
+    },
+    {
+      "failed": [],
+      "failClosed": true,
+      "status": "secure",
+      "families": [
+        "lattice",
+        "symmetric",
+        "physics"
+      ],
+      "keysAgree": true,
+      "canSend": true
+    },
+    {
+      "failed": [
+        "lattice"
+      ],
+      "failClosed": false,
+      "status": "secure",
+      "families": [
+        "symmetric",
+        "physics"
+      ],
+      "keysAgree": true,
+      "canSend": true
+    },
+    {
+      "failed": [
+        "lattice"
+      ],
+      "failClosed": true,
+      "status": "secure",
+      "families": [
+        "symmetric",
+        "physics"
+      ],
+      "keysAgree": true,
+      "canSend": true
+    },
+    {
+      "failed": [
+        "symmetric"
+      ],
+      "failClosed": false,
+      "status": "secure",
+      "families": [
+        "lattice",
+        "physics"
+      ],
+      "keysAgree": true,
+      "canSend": true
+    },
+    {
+      "failed": [
+        "symmetric"
+      ],
+      "failClosed": true,
+      "status": "secure",
+      "families": [
+        "lattice",
+        "physics"
+      ],
+      "keysAgree": true,
+      "canSend": true
+    },
+    {
+      "failed": [
+        "lattice",
+        "symmetric"
+      ],
+      "failClosed": false,
+      "status": "degraded",
+      "families": [
+        "physics"
+      ],
+      "keysAgree": true,
+      "canSend": true
+    },
+    {
+      "failed": [
+        "lattice",
+        "symmetric"
+      ],
+      "failClosed": true,
+      "status": "down",
+      "families": [],
+      "keysAgree": true,
+      "canSend": false
+    },
+    {
+      "failed": [
+        "physics"
+      ],
+      "failClosed": false,
+      "status": "secure",
+      "families": [
+        "lattice",
+        "symmetric"
+      ],
+      "keysAgree": true,
+      "canSend": true
+    },
+    {
+      "failed": [
+        "physics"
+      ],
+      "failClosed": true,
+      "status": "secure",
+      "families": [
+        "lattice",
+        "symmetric"
+      ],
+      "keysAgree": true,
+      "canSend": true
+    },
+    {
+      "failed": [
+        "lattice",
+        "physics"
+      ],
+      "failClosed": false,
+      "status": "degraded",
+      "families": [
+        "symmetric"
+      ],
+      "keysAgree": true,
+      "canSend": true
+    },
+    {
+      "failed": [
+        "lattice",
+        "physics"
+      ],
+      "failClosed": true,
+      "status": "down",
+      "families": [],
+      "keysAgree": true,
+      "canSend": false
+    },
+    {
+      "failed": [
+        "symmetric",
+        "physics"
+      ],
+      "failClosed": false,
+      "status": "degraded",
+      "families": [
+        "lattice"
+      ],
+      "keysAgree": true,
+      "canSend": true
+    },
+    {
+      "failed": [
+        "symmetric",
+        "physics"
+      ],
+      "failClosed": true,
+      "status": "down",
+      "families": [],
+      "keysAgree": true,
+      "canSend": false
+    },
+    {
+      "failed": [
+        "lattice",
+        "symmetric",
+        "physics"
+      ],
+      "failClosed": false,
+      "status": "down",
+      "families": [],
+      "keysAgree": true,
+      "canSend": false
+    },
+    {
+      "failed": [
+        "lattice",
+        "symmetric",
+        "physics"
+      ],
+      "failClosed": true,
+      "status": "down",
+      "families": [],
+      "keysAgree": true,
+      "canSend": false
+    }
+  ],
+  "spySweep": [
+    {
+      "spy": 0,
+      "meanQber": 0.022399999999999965,
+      "alarmRate": 0,
+      "meanKeptBits": 1287.3675
+    },
+    {
+      "spy": 0.05,
+      "meanQber": 0.033937499999999926,
+      "alarmRate": 0.0425,
+      "meanKeptBits": 1090.6605744125327
+    },
+    {
+      "spy": 0.1,
+      "meanQber": 0.04690000000000003,
+      "alarmRate": 0.21,
+      "meanKeptBits": 937.0284810126582
+    },
+    {
+      "spy": 0.15,
+      "meanQber": 0.0581625,
+      "alarmRate": 0.475,
+      "meanKeptBits": 865.2714285714286
+    },
+    {
+      "spy": 0.2,
+      "meanQber": 0.070325,
+      "alarmRate": 0.775,
+      "meanKeptBits": 818.4111111111112
+    },
+    {
+      "spy": 0.3,
+      "meanQber": 0.09375000000000007,
+      "alarmRate": 0.9525,
+      "meanKeptBits": 820.0526315789474
+    },
+    {
+      "spy": 0.4,
+      "meanQber": 0.11760000000000007,
+      "alarmRate": 0.995,
+      "meanKeptBits": 703
+    },
+    {
+      "spy": 0.6,
+      "meanQber": 0.16707500000000003,
+      "alarmRate": 1,
+      "meanKeptBits": 0
+    },
+    {
+      "spy": 0.8,
+      "meanQber": 0.21479999999999994,
+      "alarmRate": 1,
+      "meanKeptBits": 0
+    },
+    {
+      "spy": 1,
+      "meanQber": 0.26065000000000005,
+      "alarmRate": 1,
+      "meanKeptBits": 0
+    }
+  ],
+  "noiseSweep": [
+    {
+      "noise": 0.01,
+      "meanQber": 0.010024999999999956,
+      "falseAlarmRate": 0
+    },
+    {
+      "noise": 0.02,
+      "meanQber": 0.019874999999999934,
+      "falseAlarmRate": 0
+    },
+    {
+      "noise": 0.022,
+      "meanQber": 0.021974999999999963,
+      "falseAlarmRate": 0
+    },
+    {
+      "noise": 0.03,
+      "meanQber": 0.03111249999999997,
+      "falseAlarmRate": 0.02
+    },
+    {
+      "noise": 0.04,
+      "meanQber": 0.04018749999999994,
+      "falseAlarmRate": 0.095
+    },
+    {
+      "noise": 0.05,
+      "meanQber": 0.04909999999999994,
+      "falseAlarmRate": 0.2775
+    },
+    {
+      "noise": 0.06,
+      "meanQber": 0.06032500000000003,
+      "falseAlarmRate": 0.5675
+    }
+  ],
+  "availability": {
+    "sessions": 300,
+    "secure": 300,
+    "withQkd": 212,
+    "tappedShare": 0.3
+  }
+}

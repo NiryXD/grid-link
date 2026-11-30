@@ -1,0 +1,13 @@
+.DS_Store
+.env
+.env.*
+!.env.example
+node_modules/
+client/dist/
+client/test-results/
+client/playwright-report/
+server/_build/
+server/deps/
+server/priv/static/assets/
+server/priv/static/index.html
+*.log

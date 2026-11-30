@@ -1,0 +1,248 @@
+\documentclass[sigconf,nonacm]{acmart}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,calc,decorations.pathmorphing}
+\usepackage{booktabs}
+\usepackage{listings}
+\lstset{basicstyle=\ttfamily\footnotesize,breaklines=true,columns=fullflexible}
+
+\begin{document}
+
+\title{Grid Link: A Hybrid ML-KEM, Pre-Shared Key and QKD Key Exchange for Power-Grid Links, Integrated into an End-to-End Encrypted Messenger}
+\subtitle{Cryptographic Playground project report}
+
+\author{Ar-Raniry Ar-Rasyid}
+\affiliation{\institution{University of Tennessee, Knoxville}\country{USA}}
+\author{Alex Rother}
+\affiliation{\institution{University of Tennessee, Knoxville}\country{USA}}
+\author{Magnus}
+\affiliation{\institution{University of Tennessee, Knoxville}\country{USA}}
+\author{Tristan Lopez}
+\affiliation{\institution{University of Tennessee, Knoxville}\country{USA}}
+
+\renewcommand{\shortauthors}{Ar-Rasyid, Rother, Magnus, and Lopez}
+
+\begin{abstract}
+A power grid is built to last forty years. Any single kind of cryptography it adopts today may not. RSA and elliptic curves fall to a large quantum computer, post-quantum candidates such as SIDH and Rainbow have been broken outright, and quantum key distribution (QKD) is short-range and depends on fibers that can be cut or tapped. We built \emph{Grid Link}, a key exchange that draws every session key from up to three independent families: ML-KEM-768 (lattice), a pre-shared 256-bit key (symmetric), and BB84 QKD (physics, simulated). A transcript-bound HKDF combiner keeps the key secret while \emph{any one} family holds. An operator policy decides how many families a link needs and whether it fails open or closed. We implemented Grid Link in TypeScript, served the QKD keys through a simulated ETSI GS QKD 014 key manager, and integrated the exchange into a teammate's end-to-end encrypted messenger, where it authenticates itself through the messenger's existing OpenPGP signatures. 24 automated tests and a scripted two-browser run pass. A full three-family handshake takes a median of 13\,ms, against 43\,ms for the messenger's existing RSA-4096 encrypt-and-sign of a single message. All 16 combinations of failed families and fail-open/fail-closed policy give the intended result, and in 300 sessions with 30\% of QKD links tapped, every session remained secure.
+\end{abstract}
+
+\keywords{post-quantum cryptography, ML-KEM, quantum key distribution, BB84, hybrid key exchange, crypto-agility, smart grid, secure messaging}
+
+\maketitle
+
+%=====================================================================
+\section{Introduction}
+%=====================================================================
+
+\paragraph{General area.} This project sits where post-quantum cryptography, quantum key distribution and critical-infrastructure security meet. Utilities exchange control traffic between control centers and substations over links that will be in service for decades. An adversary who records that traffic today can decrypt it once a cryptographically relevant quantum computer exists. This is the ``harvest now, decrypt later'' threat captured by Mosca's inequality~\cite{mosca}. Recent resource estimates put RSA-2048 within reach of fewer than a million noisy qubits~\cite{gidney2025}.
+
+\paragraph{Specific problem.} Moving to one replacement does not solve the problem. Post-quantum schemes are young. SIDH, a NIST round-4 candidate, was broken with a classical key-recovery attack~\cite{sidh}, and the Rainbow signature scheme was broken ``in a weekend on a laptop''~\cite{rainbow}. QKD offers security grounded in physics, but it is distance-limited, needs dedicated fiber and trusted nodes, and is not recommended by agencies such as the NSA as a stand-alone solution~\cite{nsaqkd}. A pre-shared symmetric key is quantum-resistant (Grover's algorithm~\cite{grover} only halves its strength), but it is hard to rotate and leaks are catastrophic. Each family has a credible failure mode within a grid asset's lifetime. The problem we address is how to give a grid link a session key that survives the failure of \emph{any one} of these families. When a family does fail, the link should move to the remaining families through a policy change, with no outage and no new code.
+
+\paragraph{Our approach.} Grid Link runs a handshake that collects up to three secrets: an ML-KEM-768 shared secret~\cite{fips203}, a pre-shared 256-bit key, and a key from a BB84~\cite{bb84} QKD link served through an ETSI GS QKD 014~\cite{etsi014} key manager. It combines them with a labelled, length-prefixed HKDF~\cite{rfc5869} whose salt is a hash of the whole handshake transcript. A policy says which families are revoked, how many are required for the link to count as SECURE, and whether falling below that count degrades the link or shuts it down. We implemented the scheme and tested it. We then evaluated its speed and its behaviour under every combination of source failures, as pitched to the instructor. A team member also wanted it integrated into his end-to-end encrypted messenger, so we built Grid Link as a session layer for that messenger. Handshake messages travel as ordinary signed messages, and message bodies are sealed under the hybrid key.
+
+\paragraph{What is different.} Hybrid KEMs such as X-Wing~\cite{xwing} and the hybrid key agreement in Signal's PQXDH~\cite{pqxdh} combine one classical and one post-quantum secret. Dowling, Hansen and Paterson's Muckle protocol~\cite{muckle} is the closest academic work: it combines classical, post-quantum and QKD keys with proofs. Grid Link differs in three practical ways. (1) It treats the set of families as \emph{dynamic and operator-controlled}. A published lattice break or a leaked PSK is handled by revoking the family in policy, and a QKD alarm removes the physics family on its own. (2) It reports a graded link status (SECURE, DEGRADED, DOWN) with an explicit fail-open or fail-closed choice, which matches how grid operators reason about availability versus confidentiality. (3) It is a working end-to-end implementation inside a real messaging application, with QKD keys delivered through the standard interface real QKD hardware exposes. A QKD failure therefore behaves the way it would in deployment: the key manager refuses the request, and the link falls back.
+
+%=====================================================================
+\section{Background}
+%=====================================================================
+
+\paragraph{ML-KEM.} ML-KEM (FIPS 203~\cite{fips203}, formerly Kyber) is a key-encapsulation mechanism based on the Module Learning With Errors problem. The receiver publishes an encapsulation key, and the sender runs \textsf{Encaps} to obtain a 32-byte shared secret and a ciphertext. The receiver runs \textsf{Decaps} on the ciphertext to recover the secret. At the ML-KEM-768 parameter set (NIST category~3) the encapsulation key is 1184 bytes and the ciphertext 1088 bytes. ML-KEM is believed secure against quantum adversaries, but it is the youngest of our three assumptions.
+
+\paragraph{BB84 and QKD.} In BB84~\cite{bb84}, Alice sends single photons, each encoding a random bit in one of two random bases. Bob measures in a random basis, and the two keep only the positions where their bases match (``sifting''). An intercept-resend eavesdropper who measures a fraction $f$ of the photons introduces errors in about $f/4$ of the sifted bits. Alice and Bob therefore publicly compare a random sample. If the quantum bit error rate (QBER) exceeds a threshold, they abort. Otherwise they run error correction and privacy amplification, which leaves a secret key of asymptotic length fraction $1-2h(Q)$, where $h$ is the binary entropy~\cite{shorpreskill}. Deployed QKD hands keys to applications through key management entities (KMEs). ETSI GS QKD 014~\cite{etsi014} standardises that interface: the initiating application calls \texttt{enc\_keys} and receives a key and a key ID, and the peer retrieves the same key from its own KME with \texttt{dec\_keys} and the key ID. EPB in Chattanooga has run trusted-node QKD on utility fiber~\cite{evans2021}.
+
+\paragraph{Pre-shared keys and Grover.} Grover's search~\cite{grover} reduces brute force on a $k$-bit key to about $2^{k/2}$ quantum operations, so a 256-bit pre-shared key keeps 128-bit security. Shor's algorithm~\cite{shor} does not apply to symmetric keys.
+
+\paragraph{Hybrid combiners.} A combiner should output a key that is pseudorandom as long as at least one input is. Bindel et al.~\cite{bindel} formalise this for KEMs, and X-Wing~\cite{xwing} shows why the combiner should also bind the ciphertexts and public keys. Concatenating the secrets into HKDF~\cite{rfc5869} with distinct labels and a transcript-bound salt is a common, simple construction in that spirit.
+
+\paragraph{The two starting code bases.} This project combines two repositories written by team members before this assignment. The first, \emph{Secure the Grid}, came out of a quantum-computing hackathon. It contains BB84, Shor and Grover notebooks run on qBraid, a grid-planning tool and \texttt{agile\_link.py}, a short Python teaching prototype of the three-family idea. That prototype simulated a whole link in one process, used an untagged combiner that did not bind the transcript, and had no network protocol, authentication or tests. We kept its parameters (2.2\% line noise and a 5.5\% alarm level with 200 test bits, measured in its notebooks) and its scenarios. The second, \emph{Messenger}, is an end-to-end encrypted messenger by a team member. It has a React/TypeScript client and an Elixir/Phoenix server with PostgreSQL. Its RSA-4096 OpenPGP~\cite{rfc9580,openpgpjs} identities sign and encrypt every message, and the client verifies the signed sender, recipient, conversation and message ID of every message against its delivery envelope.
+
+\paragraph{Resources.} We used FIPS~203, the ETSI GS QKD 014 specification, the papers cited here, the \texttt{@noble/post-quantum} library~\cite{noblepq} (an audited, dependency-free ML-KEM implementation), the browser WebCrypto API for HKDF, SHA-256 and AES-GCM, OpenPGP.js, Vitest and Playwright for testing, and Claude Code (Section~\ref{sec:ai}).
+
+%=====================================================================
+\section{System Design}
+%=====================================================================
+
+\subsection{Threat model and goals}
+The adversary controls the network and the messenger server: it can record, drop, delay and reorder all traffic. It may (a) later obtain a quantum computer and break RSA, (b) learn of a structural break in module lattices, (c) steal the pre-shared key, or (d) tap the QKD fiber. Our goals are: \textbf{G1} confidentiality of every session key while at least one agreed family is unbroken; \textbf{G2} no silent downgrade, meaning an attacker cannot make the two ends use fewer families than both of them allow; \textbf{G3} availability, meaning the loss of a family degrades the link instead of taking it down, unless policy says otherwise; \textbf{G4} agility, meaning operators move a link between families by editing policy, not code.
+
+\subsection{Architecture}
+Figure~\ref{fig:arch} shows the components. Each end runs the messenger client with the Grid Link layer. The messenger server relays OpenPGP ciphertext as before and learns nothing new. Each site has a QKD key manager. In our implementation, a single process simulates both KMEs and the fiber between them.
+
+\begin{figure}[t]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[font=\footnotesize, box/.style={draw, rounded corners=2pt, align=center, minimum height=7mm, inner sep=3pt}, >=Stealth]
+\node[box, minimum width=24mm] (a) {Control center\\client + Grid Link};
+\node[box, minimum width=24mm, right=20mm of a] (b) {Substation\\client + Grid Link};
+\node[box, below=9mm of $(a)!0.5!(b)$, minimum width=30mm] (s) {Messenger server\\(Phoenix + PostgreSQL)};
+\node[box, above=9mm of a] (ka) {QKD KME A};
+\node[box, above=9mm of b] (kb) {QKD KME B};
+\draw[->] (a) -- node[left, align=right, font=\scriptsize]{OpenPGP-signed\\ciphertext} (s);
+\draw[->] (s) -- (b);
+\draw[<->] (a) -- node[left, font=\scriptsize]{\texttt{enc\_keys}} (ka);
+\draw[<->] (b) -- node[right, font=\scriptsize]{\texttt{dec\_keys}} (kb);
+\draw[decorate, decoration={snake, amplitude=1pt, segment length=6pt}, thick] (ka) -- node[above, font=\scriptsize]{BB84 fiber (simulated)} (kb);
+\draw[dashed] (a) -- node[above, font=\scriptsize]{pre-shared key} (b);
+\end{tikzpicture}}
+\caption{Grid Link components. The messenger server only relays ciphertext. The PSK is installed out of band at commissioning, and QKD keys come from the site KMEs.}
+\label{fig:arch}
+\end{figure}
+
+\subsection{Protocol}
+A session takes one round trip, shown in Figure~\ref{fig:proto}. Both messages are messenger messages whose body starts with \texttt{gridlink1:} followed by canonical JSON. They are therefore signed by the sender's identity key and bound to sender, recipient and message ID by the existing protocol. This gives the handshake authentication without new key material.
+
+\begin{figure}[t]
+\begin{lstlisting}
+A: (ek, dk) <- ML-KEM.KeyGen()
+A: (keyID, kq) <- KME.enc_keys(B)   [if QKD]
+A -> B: init{sid, A, B, ek, pskId,
+             keyID, revoked_A, min_A}
+B: F <- families both ends allow
+        and B can obtain
+B: (ct, km) <- ML-KEM.Encaps(ek)    [L in F]
+B: kp <- PSK if pskId matches       [S in F]
+B: kq <- KME.dec_keys(A, keyID)     [P in F]
+B -> A: resp{sid, B, A, ct, F}
+A: reject unless F is a subset of
+   offered, unrevoked families
+A: km <- ML-KEM.Decaps(ct, dk)
+both: K <- Combine(init, resp,
+                   secrets in F)
+data: AES-256-GCM(K, nonce, m,
+      AAD = {sid, msgId, sender, recipient})
+\end{lstlisting}
+\caption{The Grid Link handshake and data format.}
+\label{fig:proto}
+\end{figure}
+
+\paragraph{Combiner.} For each agreed family $f$ in the fixed order lattice, symmetric, physics, the input keying material appends
+\[
+\mathsf{label}_f \,\|\, \mathtt{0x00} \,\|\, \mathsf{len}_{16}(s_f) \,\|\, s_f .
+\]
+The key is
+\begin{align*}
+\mathit{salt} &= \mathrm{SHA256}(\mathsf{canon}(\mathit{init},\mathit{resp})),\\
+\mathit{info} &= \texttt{"gridlink-v1 session key|"} \,\|\, F,\\
+K &= \mathrm{HKDF\text{-}SHA256}(\mathit{ikm},\ \mathit{salt},\ \mathit{info}).
+\end{align*}
+Each input is labelled and length-prefixed, so different combinations of secrets cannot produce the same input. The salt binds the ML-KEM public key and ciphertext, both identities, the QKD key ID and the agreed family list $F$.
+
+\paragraph{Policy and status.} A per-contact policy holds the PSK, whether the link has QKD, the revoked families, the required count $m$ (default 2), and a fail-closed flag. The effective requirement is the larger of the two ends' values. With $|F| \geq m$ the link is SECURE. With $0<|F|<m$ it is DEGRADED, or DOWN when failing closed. With $|F|=0$ it is DOWN, and sending is refused.
+
+\subsection{Evaluation methodology}
+We measured (i) the latency of each primitive, of full handshakes with and without QKD, and of a failover handshake in which the QKD alarm trips, compared with the messenger's existing OpenPGP operations; (ii) bandwidth overhead; (iii) the link status for every subset of failed families under both fail-open and fail-closed policy; (iv) the BB84 alarm's detection rate as a function of the share of photons intercepted, and its false-alarm rate as a function of line noise (400 trials per point); and (v) availability over 300 sessions in which each QKD link is independently tapped with probability 0.3. All measurements ran in Node~24.12 on an Intel i7-1260P laptop under Windows~11. A lattice failure is modelled as operator revocation, a PSK failure as revocation, and a QKD failure as an eavesdropper on 60\% of photons.
+
+%=====================================================================
+\section{Implementation and Results}
+%=====================================================================
+
+\subsection{Implementation}
+All new code is TypeScript and lives in the messenger repository.
+
+\begin{itemize}
+\item \texttt{client/src/gridlink.ts} (about 450 lines): message types and strict decoding, \texttt{initiate}, \texttt{respond}, \texttt{complete}, the combiner, AES-256-GCM \texttt{seal}/\texttt{open}, and an ETSI 014 HTTP client. ML-KEM comes from \texttt{@noble/post-quantum}. HKDF, SHA-256 and AES-GCM use WebCrypto, so the same file runs in the browser and in Node.
+\item \texttt{client/src/bb84.ts}: a BB84 model with intercept-resend eavesdropping, line noise, random test-bit sampling, a QBER alarm, and privacy amplification to $1-2h(Q)$. SHA-256 serves as the final extractor.
+\item \texttt{qkd-sim/server.ts}: a dependency-free simulated KME pair implementing \texttt{status}, \texttt{enc\_keys} and \texttt{dec\_keys}. It delivers each key to the peer once and expires uncollected keys after an hour. A demo endpoint sets the eavesdropper share.
+\item Messenger integration (\texttt{App.tsx}, \texttt{storage.ts}): a Grid Link status chip and policy dialog per conversation; processing of handshakes during sync, with automatic answers once a policy is saved; sealing of outgoing bodies when a session exists; and storage of sessions in IndexedDB keyed by the owner's identity. The server is unchanged.
+\end{itemize}
+
+Several design decisions came out of the integration. The messenger caps a signed body at 8000 characters. An \texttt{init} with its 1184-byte ML-KEM key fits in 1850 characters, but sealed plaintext is limited to 5600 characters. The messenger stores only ciphertext and decrypts history on every unlock, so Grid Link has to keep session keys to reopen old messages. We keep them beside the identity vault, which matches that app's existing threat model, and document the cost. A Grid Link message from a session whose key is not on the device (for example after importing a backup) is shown as locked instead of failing the sync. The response's family list must be a subset of what the initiator offered and did not revoke, otherwise \texttt{complete} rejects it.
+
+\subsection{Testing}
+\textbf{Unit and integration tests} (\texttt{tests/gridlink.test.ts}, 16 new tests; the suite has 24 and all pass) cover:
+\begin{itemize}
+\item agreement on a normal day;
+\item each single-family failure: fiber tapped, lattice revoked, PSK revoked, PSK mismatch, no QKD;
+\item DEGRADED and fail-closed DOWN with one family left, and DOWN with none;
+\item the combiner property: with two secrets known to an attacker and the third guessed, the key differs;
+\item transcript binding: stripping a family or altering one ML-KEM ciphertext byte changes the key;
+\item rejection of a response that uses a revoked family;
+\item AEAD binding to message ID, sender and recipient, and tamper detection;
+\item malformed-message rejection;
+\item a full exchange carried inside real signed and encrypted OpenPGP messages.
+\end{itemize}
+
+\textbf{Simulated key manager.} A manual HTTP check confirmed that it issues a key, delivers the same key once, refuses a second retrieval, and returns a 503 ``QKD alarm: error rate 13.5\% above 5.5\%'' once an eavesdropper is placed on 60\% of photons.
+
+\textbf{End-to-end browser test.} A Playwright script drives two Chro-mium browser profiles through account creation, PSK commissioning and four scenarios: a normal day; a tapped fiber; a lattice revocation while the fiber is still tapped; and the fiber repaired. Each step checks the status chip and that the substation receives the sealed message. All scenarios passed (Figure~\ref{fig:screens}). The Elixir toolchain and PostgreSQL were not available on our test machine, so this run used a small in-memory stand-in for the messenger API. It does not verify signatures, but the cryptography under test runs entirely in the client. Running the same script against the real Phoenix server is listed as remaining work. The client builds, passes type checking and formatting, and lints with two warnings, none of them errors.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/1-normal-day-substation.png}\\[2pt]
+\includegraphics[width=\linewidth]{figures/2-fiber-tapped-panel.png}
+\caption{Top: the substation's view of a conversation. Each handshake result appears in the thread, and each message carries a badge naming the families that protect it. Bottom: after the fiber is tapped, the QKD alarm drops the physics family and the link stays SECURE on ML-KEM and the PSK.}
+\label{fig:screens}
+\end{figure}
+
+\subsection{Results}
+
+\paragraph{Speed.} Figure~\ref{fig:latency} shows median latencies. ML-KEM-768 key generation, encapsulation and decapsulation each take 1.1--1.4\,ms in pure JavaScript. A full handshake (initiate, respond, complete, including encoding and both HKDF runs) takes 11.9\,ms with ML-KEM and the PSK, and 13.1\,ms with QKD added. A failover handshake in which the QKD alarm trips takes 12.7\,ms, so falling back costs no extra time. Sealing or opening a message adds 0.45\,ms. For comparison, the messenger's existing RSA-4096 encrypt-and-sign of one message takes 42.8\,ms and decrypt-and-verify 46.1\,ms. Generating one RSA-4096 identity takes 7.6\,s. Grid Link is therefore not the bottleneck. A new session costs about a third of the time of sending one ordinary message.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/latency.pdf}
+\caption{Median latency per operation (log scale). Blue: Grid Link. Orange: the messenger's existing RSA-4096 OpenPGP layer.}
+\label{fig:latency}
+\end{figure}
+
+\paragraph{Bandwidth.} The \texttt{init} body is 1850 characters and the \texttt{resp} 1676. Inside the armored OpenPGP envelope they are 5.0\,KB and 4.8\,KB, a one-time cost of about 9.8\,KB per session. Sealing a 174-character message grows its armored ciphertext from 2697 to 2973 bytes (+10\%).
+
+\paragraph{Failure behaviour.} Table~\ref{tab:failures} lists the outcome for every combination of failed families. With the default requirement of two families, any single failure leaves the link SECURE. Any two failures leave it DEGRADED (fail open) or DOWN (fail closed). In every case both ends derived the same key or both refused to send. No case derived a key from a revoked family.
+
+\begin{table}[t]
+\caption{Link status for every combination of failed families ($m=2$). L = lattice (ML-KEM), S = symmetric (PSK), P = physics (QKD).}
+\label{tab:failures}
+\small
+\begin{tabular}{lll}
+\toprule
+Failed & Fail open & Fail closed \\
+\midrule
+none & SECURE (L+S+P) & SECURE (L+S+P) \\
+L & SECURE (S+P) & SECURE (S+P) \\
+S & SECURE (L+P) & SECURE (L+P) \\
+P & SECURE (L+S) & SECURE (L+S) \\
+L, S & DEGRADED (P) & DOWN \\
+L, P & DEGRADED (S) & DOWN \\
+S, P & DEGRADED (L) & DOWN \\
+L, S, P & DOWN & DOWN \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{QKD alarm.} Figure~\ref{fig:bb84} shows the simulated alarm's behaviour. At the 2.2\% noise floor no false alarms occurred in 400 runs, while noise of 4\% or more trips it often (9.5\% at 4\%, 57\% at 6\%). Interception of 30\% or more of the photons is caught in at least 95\% of sessions, and of 40\% or more in at least 99.5\%. Small-scale interception, however, often goes unnoticed: 4\% of sessions alarm at 5\% interception and 21\% at 10\%. This is inherent to BB84 with a 200-bit test sample, not a bug. In those cases privacy amplification shrinks the key (from 1287 to 937 bits on average at 10\%) to remove the information Eve could have gained. In our model, though, the extractor is SHA-256, not a proven universal hash.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/bb84_alarm.pdf}
+\caption{Simulated BB84 alarm (400 runs per point, 200 test bits, 5.5\% threshold). Left: share of sessions in which an intercept-resend eavesdropper trips the alarm. Right: false alarms with no eavesdropper as line noise rises.}
+\label{fig:bb84}
+\end{figure}
+
+\paragraph{Availability.} In 300 sessions where each QKD link was tapped with probability 0.3, all 300 sessions were SECURE. 212 included the QKD family, and the other 88 ran on ML-KEM and the PSK. Compared with a QKD-only design, which would have lost 29\% of its sessions, a tapped fiber never caused an outage.
+
+%=====================================================================
+\section{Discussion}
+%=====================================================================
+
+\paragraph{What we learned.} First, the combiner is the easy part. Most of the security reasoning went into what surrounds it: which side decides the family list, whether a response may add a family (it may not), how revocations from both ends merge, and what to bind into the key. Binding the transcript turned an ``obviously fine'' concatenation into one where a stripped family list visibly derives a different key, and our tests check exactly that. Second, an existing authenticated channel is very valuable. Because the messenger already signs and context-binds every message, the handshake needed no new identity keys. The flip side is that Grid Link's \emph{authentication} still rests on RSA-4096. A future quantum adversary cannot decrypt recorded Grid Link traffic, but could impersonate a party in a \emph{new} handshake once RSA is broken. Third, simulating QKD honestly means simulating its interface as well as its physics. Serving keys through ETSI GS QKD 014 meant that a QKD failure reached the application exactly as it would in the field: the key manager refuses the request, and the link falls back. Running the built client without the simulator made the QKD family report ``unreachable'', and links fell back to ML-KEM and the PSK automatically. Fourth, the alarm sweep was a useful corrective to the hackathon slogan ``QKD detects any eavesdropper''. With a realistic test-sample size, an attacker who touches a few percent of the photons is usually not detected, and only privacy amplification protects against that attacker. Finally, integration constraints shaped the protocol: the 8000-character body limit, ciphertext-only local history, and backups that do not carry session keys. These are the kind of details a stand-alone prototype never reveals.
+
+\paragraph{Limitations.} QKD is simulated. Our model has no photons, treats error correction as ideal, uses SHA-256 as the extractor, and runs both KMEs in one process with header-based instead of mutual-TLS authentication. Session keys are stored unwrapped next to the vault and are excluded from backups. The browser test used a mock API because no Elixir or PostgreSQL install was available. The combiner has not been formally analysed, and \texttt{@noble/post-quantum} makes no constant-time guarantees in JavaScript. Sessions do not rekey on their own, so a session key protects every message until a new session is established.
+
+\paragraph{Future work.} (1) Replace or augment the OpenPGP signatures on handshakes with ML-DSA (FIPS~204) or a composite signature, which closes the remaining quantum gap in authentication. (2) Add forward secrecy by rekeying every $N$ messages or hours and deleting old session keys, which trades away history reopening as Signal does. (3) Model the handshake in Tamarin or ProVerif and prove G1 and G2, building on the Muckle framework~\cite{muckle}. (4) Connect a real KME over ETSI 014 with mutual TLS. Several QKD vendors expose this interface, and EPB's utility network~\cite{evans2021} is nearby. (5) Map the session layer onto grid protocols: IEC~62351 key management for IEC~61850 and DNP3 traffic, whose latency budgets are much tighter than chat. (6) Wrap session keys under a non-exportable WebCrypto key and include them, encrypted, in backups. (7) Run the end-to-end test against the real Phoenix server in CI, next to the messenger's existing Playwright suite.
+
+%=====================================================================
+\section{Use of AI}\label{sec:ai}
+%=====================================================================
+The assignment requires full use of AI, and we used it heavily. The project idea, the pitch to the instructor and the decision to integrate with the messenger came from the team. The two starting code bases were written by team members before this project. For this project we used \textbf{Claude Code} (Anthropic's agentic coding tool, model Claude Opus~5.5) in a session on 30~November~2026. Ar-Raniry gave it the assignment text, the approved pitch and both repositories, and directed it to combine them.
+
+Claude Code read both code bases, designed the protocol and combiner, and wrote \texttt{gridlink.ts}, \texttt{bb84.ts}, the simulated QKD key manager, the messenger integration and its interface, the tests, the evaluation harness, the charts, the mock API and browser-test script, the documentation, a first draft of this report, and the presentation. It ran the tests, the benchmarks and the browser scenarios itself, and fixed the problems those runs exposed. Examples: a test-helper bug in which \texttt{undefined} silently selected the default QKD client, a dialog that stayed open and blocked input, and raw protocol text leaking into the contact-list preview.
+
+The AI's output was checked with automated tests (24 passing), a scripted two-browser end-to-end run, and inspection of the screenshots and charts. The team is responsible for reviewing all of it before submission. Every number in this report comes from \texttt{docs/eval/results.json}, produced by the evaluation script, and can be regenerated with \texttt{npm run evaluate}. We remain responsible for the content. Where the AI made design choices, such as transcript-bound HKDF, fail-open by default and storing session keys beside the vault, we have stated them and their limitations above. The full transcript of the session is included in \texttt{transcripts.zip}.
+
+\begin{acks}
+The \emph{Secure the Grid} code base was started at the Tennessee Quantum Hackathon 2026 (Chattanooga Quantum Collaborative, CO.LAB, UTC, TVA and qBraid) by a team that included Ar-Raniry Ar-Rasyid and Tristan Lopez together with Ahmed Ofoli, Matthew and Preston Allen. We thank them for the notebooks and measurements we reused.
+\end{acks}
+
+\bibliographystyle{ACM-Reference-Format}
+\bibliography{references}
+
+\end{document}

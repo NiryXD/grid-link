@@ -1,0 +1,112 @@
+:root {
+  font-family:
+    Inter,
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    sans-serif;
+  color: #e9ebf2;
+  background: #18191f;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  --paper: #18191f;
+  --ink: #e9ebf2;
+  --muted: #9298aa;
+  --line: #30333f;
+  --accent: #83bcb2;
+  --surface: #22242d;
+  --mono: 'SFMono-Regular', Consolas, monospace;
+  color-scheme: dark;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+button,
+input,
+textarea {
+  font: inherit;
+}
+button {
+  cursor: pointer;
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+button,
+a,
+input,
+textarea {
+  -webkit-tap-highlight-color: transparent;
+}
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid #a0d3c9;
+  outline-offset: 3px;
+}
+input,
+textarea {
+  width: 100%;
+  border: 1px solid #3a3e4d;
+  border-radius: 10px;
+  color: var(--ink);
+  background: #1b1d25;
+  outline: none;
+  font-size: 14px;
+  padding: 13px 14px;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+input:focus,
+textarea:focus {
+  border-color: #83bcb2;
+  box-shadow: 0 0 0 3px #83bcb21a;
+}
+input::placeholder,
+textarea::placeholder {
+  color: #777f94;
+}
+input[type='file'] {
+  font-size: 12px;
+  padding: 10px;
+}
+label {
+  display: block;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.5;
+  margin-bottom: 20px;
+  color: #bfc4d3;
+}
+label input,
+label textarea,
+label .input-action,
+label button {
+  margin-top: 8px;
+  font-weight: 400;
+}
+code,
+.mono {
+  font-family: var(--mono);
+}
+a {
+  color: inherit;
+}
+h1,
+h2,
+h3,
+p {
+  overflow-wrap: anywhere;
+}
+svg {
+  flex-shrink: 0;
+}
+::selection {
+  background: #568a7e;
+  color: white;
+}

@@ -1,0 +1,466 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UT Intelligence · Grid Planner</title>
+<style>
+/* Same console look as the Quantum Link Monitor (bb84_alarm_demo.html). System fonts only, works offline. */
+:root {
+  --bg: #08131f; --band: #0c1b2e; --panel: #0f2238; --panel-2: #132a45; --line: #22405f;
+  --ink: #e8eef6; --muted: #8fa5bf; --gold: #c9a44c; --gold-2: #e3c578;
+  --ok: #3fb97a; --ok-bg: #0f2c22; --trip: #ef5350; --trip-bg: #351417; --warn: #f0a43a; --warn-bg: #33250e;
+  --wait: #6d7f96;
+  --serif: Georgia, "Times New Roman", serif;
+  --sans: "Segoe UI", Arial, sans-serif;
+  --mono: Consolas, "Courier New", monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--sans); font-size: 16px; line-height: 1.45; }
+.banner { background: #1d6b3a; color: #fff; text-align: center; font: 600 12px/1.3 var(--sans); letter-spacing: .18em; padding: 6px 12px; }
+.wrap { max-width: 1240px; margin: 0 auto; padding: 18px 16px 28px; display: grid; gap: 16px; }
+h1, h2, p { margin: 0; }
+
+.mast { display: flex; align-items: center; gap: 18px; padding: 14px 18px; background: linear-gradient(180deg, var(--panel-2), var(--panel)); border: 1px solid var(--line); border-top: 3px solid var(--gold); border-radius: 4px; flex-wrap: wrap; }
+.mast img { width: 84px; height: 84px; flex: none; }
+.mast .org { font: 700 13px/1.2 var(--sans); letter-spacing: .28em; color: var(--gold-2); text-transform: uppercase; }
+.mast h1 { font: 700 30px/1.15 var(--serif); letter-spacing: .02em; }
+.mast .sub { color: var(--muted); font-size: 15px; max-width: 74ch; }
+
+.label { font: 700 12px/1 var(--sans); letter-spacing: .2em; text-transform: uppercase; color: var(--gold); }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 16px; display: grid; gap: 12px; align-content: start; min-width: 0; }
+.hint { color: var(--muted); font-size: 13.5px; }
+.num { font-family: var(--mono); }
+
+.modes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 900px) { .modes { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 480px) { .modes { grid-template-columns: minmax(0, 1fr); } }
+.mode { text-align: left; padding: 12px 14px; border-radius: 4px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); cursor: pointer; display: grid; gap: 3px; font: inherit; }
+.mode .k { font: 700 11px/1 var(--mono); color: var(--gold); letter-spacing: .1em; }
+.mode b { font-size: 17px; }
+.mode span { font-size: 13.5px; color: var(--muted); }
+.mode:hover { border-color: var(--gold); }
+.mode.on { border-color: var(--gold); background: #1a2f4b; box-shadow: inset 4px 0 0 var(--gold); }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--gold-2); outline-offset: 2px; }
+
+.controls { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 16px; align-items: end; }
+@media (max-width: 700px) { .controls { grid-template-columns: minmax(0, 1fr); } }
+.ctl { display: grid; gap: 6px; }
+.ctl label { display: flex; justify-content: space-between; gap: 12px; font-weight: 600; flex-wrap: wrap; }
+.ctl label .num { color: var(--gold-2); }
+input[type=range] { width: 100%; accent-color: var(--gold); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.btn { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 3px; border: 1px solid var(--line); background: var(--panel-2); color: var(--ink); cursor: pointer; }
+.btn:hover { border-color: var(--gold); }
+.btn.on { border-color: var(--gold); background: #1a2f4b; color: var(--gold-2); }
+.btn[disabled] { opacity: .4; cursor: default; }
+
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 900px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.tile { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 12px 14px; display: grid; gap: 4px; }
+.tile .k { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+.tile .v { font: 700 26px/1.1 var(--mono); }
+.tile .s { font-size: 12.5px; color: var(--muted); }
+.v.bad { color: var(--trip); } .v.good { color: var(--ok); } .v.gold { color: var(--gold-2); } .v.warn { color: var(--warn); }
+
+.main { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); gap: 16px; }
+@media (max-width: 900px) { .main { grid-template-columns: minmax(0, 1fr); } }
+svg { width: 100%; height: auto; display: block; }
+.map text { font-family: var(--sans); font-size: 13px; fill: var(--ink); pointer-events: none; }
+.map .sub { fill: var(--muted); font-size: 11.5px; }
+.map .hit { stroke: transparent; stroke-width: 18; cursor: pointer; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: var(--muted); }
+.sw { display: inline-block; width: 22px; height: 4px; vertical-align: middle; margin-right: 6px; }
+
+.assets { display: grid; gap: 6px; }
+.asset { display: flex; justify-content: space-between; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 3px; font-size: 14px; flex-wrap: wrap; }
+.tag { font: 700 11px/1.6 var(--mono); letter-spacing: .08em; padding: 0 8px; border-radius: 2px; white-space: nowrap; }
+.tag.bad { background: var(--trip-bg); color: var(--trip); border: 1px solid var(--trip); }
+.tag.good { background: var(--ok-bg); color: var(--ok); border: 1px solid var(--ok); }
+.tag.gold { background: #2c2410; color: var(--gold-2); border: 1px solid var(--gold); }
+.tag.wait { background: #18263a; color: #a9b8cb; border: 1px solid var(--wait); }
+
+.detail h2 { font: 700 22px/1.2 var(--serif); }
+.detail dl { margin: 0; display: grid; gap: 12px; }
+.detail dt { font: 700 11px/1 var(--sans); letter-spacing: .16em; color: var(--muted); text-transform: uppercase; margin-bottom: 5px; }
+.detail dd { margin: 0; font-size: 15px; }
+.verdict { border: 1px solid var(--line); border-radius: 4px; padding: 12px 14px; display: grid; gap: 4px; }
+.verdict.bad { border-color: var(--trip); background: var(--trip-bg); }
+.verdict.good { border-color: var(--ok); background: var(--ok-bg); }
+.verdict.gold { border-color: var(--gold); background: #2c2410; }
+.verdict.wait { border-color: var(--wait); background: #18263a; }
+.verdict .w { font: 800 20px/1.1 var(--sans); letter-spacing: .03em; text-transform: uppercase; }
+.verdict.bad .w { color: var(--trip); } .verdict.good .w { color: var(--ok); } .verdict.gold .w { color: var(--gold-2); } .verdict.wait .w { color: #c3cfdd; }
+.bar { position: relative; height: 14px; background: #091626; border: 1px solid var(--line); border-radius: 2px; overflow: hidden; }
+.bar i { position: absolute; inset: 0 auto 0 0; background: var(--ok); }
+.bar i.over { background: var(--trip); }
+.bar b { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--gold-2); }
+.check { display: grid; gap: 4px; }
+.check .row { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--muted); }
+
+.drift { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 3fr); gap: 16px; }
+@media (max-width: 900px) { .drift { grid-template-columns: minmax(0, 1fr); } }
+.chart text { font-family: var(--sans); font-size: 11px; fill: var(--muted); }
+.result { display: grid; gap: 10px; align-content: start; }
+.result .big { font: 700 22px/1.2 var(--mono); }
+.foot { color: var(--muted); font-size: 12.5px; max-width: 110ch; display: grid; gap: 6px; }
+.foot a { color: var(--gold-2); }
+</style>
+</head>
+<body>
+<div class="banner">UNCLASSIFIED // FOR DEMONSTRATION ONLY // MADE-UP NETWORK, MODELED NUMBERS</div>
+<div class="wrap">
+  <header class="mast">
+    <img src="ut_intelligence_seal.png" alt="UT Intelligence seal">
+    <div style="display:grid;gap:4px;min-width:0">
+      <p class="org">UT Intelligence</p>
+      <h1>Grid Planner</h1>
+      <p class="sub">Every fiber link in the network gets two checks: <b>would quantum keys (BB84) work on this cable?</b> and <b>will traffic recorded today still matter when a quantum computer can read it?</b> From those two answers, it decides each link’s security. In our design every link’s key rests on <b>at least two independent families</b>, so no single break takes a link down.</p>
+    </div>
+  </header>
+
+  <section style="display:grid;gap:8px" aria-label="Which encryption">
+    <p class="label">Which encryption is on the network?</p>
+    <div class="modes" role="group" aria-label="Encryption on the network">
+      <button type="button" class="mode on" data-mode="rsa"><span class="k">OPTION 1</span><b>Today: RSA-2048</b><span>What most utilities run now</span></button>
+      <button type="button" class="mode" data-mode="bigrsa"><span class="k">OPTION 2</span><b>Just use bigger RSA keys</b><span>Make p and q much larger</span></button>
+      <button type="button" class="mode" data-mode="design"><span class="k">OPTION 3</span><b>Our agile design</b><span>ML-KEM + pre-shared key everywhere, QKD where it pays</span></button>
+      <button type="button" class="mode" data-mode="stress"><span class="k">STRESS TEST</span><b>Lattice math falls</b><span>The operator revokes ML-KEM by policy</span></button>
+    </div>
+  </section>
+
+  <section class="panel controls" aria-label="Assumptions">
+    <div class="ctl">
+      <label for="z">Years until a quantum computer can break RSA-2048 (z) <span class="num" id="zOut">15 years</span></label>
+      <input type="range" id="z" min="3" max="30" step="1" value="15">
+      <p class="hint">Nobody knows this number. Slide it and watch which links turn red. Mosca’s rule: if <b>x</b> (years the secret must last) + <b>y</b> (years to switch) &gt; <b>z</b>, traffic recorded today will be read.</p>
+    </div>
+    <div class="ctl" id="rsaCtl">
+      <span style="font-weight:600">RSA key size</span>
+      <div class="chips" id="sizes" role="group" aria-label="RSA key size">
+        <button type="button" class="btn" data-bits="4096">4096</button>
+        <button type="button" class="btn on" data-bits="8192">8192</button>
+        <button type="button" class="btn" data-bits="16384">16384</button>
+      </div>
+      <label class="hint" style="display:flex;gap:8px;align-items:flex-start;font-weight:400"><input type="checkbox" id="algo" style="margin-top:3px"> A better Shor circuit gets published, like 2019 → 2025 (20 million → under 1 million qubits)</label>
+      <p class="hint">Only used for Option 2.</p>
+    </div>
+  </section>
+
+  <section class="tiles" aria-label="Summary">
+    <div class="tile"><span class="k">Exposed to “harvest now”</span><span class="v" id="tExposed">–</span><span class="s" id="tExposedS">links and systems</span></div>
+    <div class="tile"><span class="k">Links with quantum keys</span><span class="v gold" id="tQkd">–</span><span class="s">a third family, tap-evident</span></div>
+    <div class="tile"><span class="k">Handshake cost vs today</span><span class="v" id="tCost">–</span><span class="s" id="tCostS">on every device</span></div>
+    <div class="tile"><span class="k">Attacker’s extra wait</span><span class="v" id="tWait">–</span><span class="s" id="tWaitS">years bought</span></div>
+  </section>
+
+  <div class="main">
+    <section class="panel" aria-label="Network map">
+      <p class="label">Network map · tap a link</p>
+      <svg id="map" class="map" viewBox="0 0 600 390" role="img" aria-label="Network map of 2 control centers and 8 substations"></svg>
+      <div class="legend" id="legend"></div>
+      <p class="label" style="margin-top:6px">Not fiber links, but on the exposure map</p>
+      <div class="assets" id="assets"></div>
+    </section>
+
+    <section class="panel detail" aria-live="polite" id="detail"></section>
+  </div>
+
+  <section class="panel" aria-label="Drift monitor">
+    <p class="label">Drift monitor · link CC1–S1 · 30 days, one key per hour</p>
+    <p class="hint">The per-key alarm (Step 1) checks each key alone. A careful spy who reads 1 in 100 light pulses barely moves it. The <b>CUSUM</b> adds up small excess errors key after key and raises a flag when the total is too big to be chance. Plain statistics: no training data, no AI, and an operator can see why it fired.</p>
+    <div class="chips" role="group" aria-label="Drift scenario">
+      <button type="button" class="btn on" data-drift="quiet">Quiet fiber</button>
+      <button type="button" class="btn" data-drift="spy">Careful spy from day 12</button>
+      <button type="button" class="btn" data-drift="storm">Storm on day 8</button>
+      <button type="button" class="btn" id="reroll">Run again</button>
+    </div>
+    <div class="drift">
+      <svg id="chart" class="chart" viewBox="0 0 760 260" role="img" aria-label="Error rate per key and CUSUM over 30 days"></svg>
+      <div class="result">
+        <div><p class="hint">Keys thrown away by the per-key alarm</p><p class="big" id="dKeys">–</p></div>
+        <div><p class="hint">Drift flag</p><p class="big" id="dFlag">–</p></div>
+        <p class="hint" id="dSay"></p>
+      </div>
+    </div>
+    <div class="legend">
+      <span><i class="sw" style="background:#6d7f96"></i>error rate per key</span>
+      <span><i class="sw" style="background:var(--trip)"></i>per-key alarm line / key thrown away</span>
+      <span><i class="sw" style="background:var(--gold-2)"></i>CUSUM (right scale) and its flag line</span>
+    </div>
+  </section>
+
+  <footer class="foot">
+    <p><b>Same model as <span class="num">Labs/4_grid_planner.ipynb</span>.</b> Measured on EPB’s fiber (Evans et al. 2021): loss 0.33 dB/km, quiet-fiber error 1.4%, BB84 key rate 1,310 bits/s at 3.4 km. Assumed: 0.5 photons per pulse, 10% detector efficiency, 10<sup>−5</sup> dark counts per pulse. QKD passes a link if its alarm (1% false alarms, 1,000 test bits) sits under BB84’s 11% limit and it makes at least 256 bits/s, one AES-256 key per second. The network is made up; x and y are our estimates.</p>
+    <p><b>Bigger RSA:</b> our cost and Shor’s cost both grow about as n³. “Attacker’s extra wait” assumes quantum computers get 2× more capable every 2 years, so an 8× harder key buys about 6 years; a 20× better algorithm (Gidney &amp; Ekerå 2019 → Gidney 2025) erases about 8.6 of them. Many embedded devices and hardware security modules top out at 4096-bit RSA anyway. The serious version, post-quantum RSA (Bernstein, Heninger, Lou, Valenta 2017), needed keys of about a terabyte.</p>
+  </footer>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+
+  // ---------- model (same as the notebook) ----------
+  const ALPHA = 0.33, E_OPT = 0.014, MU = 0.5, ETA = 0.10, P_DARK = 1e-5;
+  const BB84_LIMIT = 0.11, MIN_RATE = 256, TEST_BITS = 1000, FA = 0.01, DOUBLING_YEARS = 2;
+  const T = (km) => Math.pow(10, -ALPHA * km / 10);
+  const qber = (km) => { const s = MU * ETA * T(km), d = P_DARK / (s + P_DARK); return E_OPT * (1 - d) + 0.5 * d; };
+  const h2 = (p) => (p <= 0 || p >= 1) ? 0 : -p * Math.log2(p) - (1 - p) * Math.log2(1 - p);
+  const keep = (q) => Math.max(0, 1 - 2 * h2(q));
+  const R0 = 1310 / (T(3.4) * keep(qber(3.4)));
+  const rate = (km) => R0 * T(km) * keep(qber(km));
+  function binomTail(n, p, k) {
+    if (k <= 0) return 1; if (k > n) return 0;
+    p = Math.min(Math.max(p, 1e-12), 1 - 1e-12);
+    let logPmf = n * Math.log(1 - p), total = 0; const r = Math.log(p / (1 - p));
+    for (let i = 0; i <= n; i++) { if (i >= k) total += Math.exp(logPmf); logPmf += Math.log((n - i) / (i + 1)) + r; }
+    return Math.min(1, total);
+  }
+  function alarm(e0) { for (let k = 0; k <= TEST_BITS + 1; k++) if (binomTail(TEST_BITS, e0, k) <= FA) return k / TEST_BITS; return 1; }
+  function tapper(km) {
+    const q = qber(km), a = alarm(q), r = rate(km), ok = a < BB84_LIMIT && r >= MIN_RATE;
+    const why = a >= BB84_LIMIT ? "The alarm would have to sit at " + pct(a) + ", above BB84’s 11% limit. Too far for QKD without a relay."
+      : r < MIN_RATE ? "Only " + fmt(r) + " key bits per second, less than one fresh AES-256 key per second."
+      : "Plenty of key: " + fmt(r) + " bits per second, about " + (r / 256).toFixed(1) + " fresh AES-256 keys a second.";
+    return { q, a, r, ok, why };
+  }
+  const pct = (x, d = 1) => (100 * x).toFixed(d) + "%";
+  const fmt = (x) => x >= 10 ? Math.round(x).toLocaleString("en-US") : x.toFixed(1);
+
+  // ---------- network (same as WRITEUP.md, Step 3, Part 1) ----------
+  const NODES = {
+    CC1: [300, 130, "CC1", "control center"], CC2: [300, 270, "CC2", "backup center"],
+    S1: [80, 80, "S1", "critical loads"], S2: [80, 220, "S2", "critical loads"], S3: [300, 30, "S3", ""], S8: [300, 355, "S8", "rural"],
+    S5: [520, 50, "S5", "suburban"], S7: [520, 150, "S7", "rural"], S4: [520, 250, "S4", ""], S6: [520, 340, "S6", "suburban"]
+  };
+  const LINKS = [
+    { a: "CC1", b: "CC2", km: 15,   carries: "Everything: SCADA mirror, planning models, operator data", value: "high", x: 15, y: 3 },
+    { a: "CC1", b: "S1",  km: 3.4,  carries: "SCADA control for critical loads (hospitals, water)", value: "high", x: 12, y: 5 },
+    { a: "CC1", b: "S2",  km: 10.2, carries: "SCADA control for critical loads", value: "high", x: 12, y: 5 },
+    { a: "CC1", b: "S3",  km: 8,    carries: "SCADA control", value: "normal", x: 5, y: 5 },
+    { a: "CC2", b: "S4",  km: 12,   carries: "SCADA control", value: "normal", x: 5, y: 5 },
+    { a: "CC1", b: "S5",  km: 30,   carries: "SCADA control", value: "normal", x: 5, y: 5 },
+    { a: "CC2", b: "S6",  km: 35,   carries: "SCADA control", value: "normal", x: 5, y: 5 },
+    { a: "CC1", b: "S7",  km: 60,   carries: "SCADA control", value: "normal", x: 5, y: 5 },
+    { a: "CC2", b: "S8",  km: 90,   carries: "SCADA control", value: "normal", x: 5, y: 5 }
+  ];
+  LINKS.forEach((l) => {
+    l.id = l.a + "–" + l.b; l.t = tapper(l.km);
+    l.rec = l.t.ok && l.value === "high" ? "qkd" : l.t.ok ? "ready" : "pqc";
+  });
+  const OTHER = [
+    { name: "Firmware signing, all devices", x: 20, y: 7, ours: "Hash-based signatures (SLH-DSA)", hash: true },
+    { name: "Remote-access VPN", x: 5, y: 2, ours: "Hybrid ML-KEM + ECDH", hash: false }
+  ];
+
+  // ---------- state ----------
+  let mode = "rsa", bits = 8192, z = 15, selected = "CC1–S1";
+  let algo = false;
+  const ALGO_YEARS = DOUBLING_YEARS * Math.log2(20);   // a 20x better circuit erases this many years of hardware growth
+  const extraYears = (b) => b <= 2048 ? 0 : Math.max(0, DOUBLING_YEARS * Math.log2(Math.pow(b / 2048, 3)) - (algo ? ALGO_YEARS : 0));
+  const costX = (b) => Math.pow(b / 2048, 3);
+
+  // status: { cls: bad|good|gold|wait, word, say, color, width, dash }
+  function linkStatus(l) {
+    const xy = l.x + l.y;
+    if (mode === "rsa" || mode === "bigrsa") {
+      const b = mode === "rsa" ? 2048 : bits, zz = z + extraYears(b);
+      const lbl = "RSA-" + b;
+      if (xy > zz) return { cls: "bad", word: "Exposed", color: "var(--trip)", w: 4,
+        say: lbl + ": this traffic must stay secret " + l.x + " years and takes " + l.y + " to migrate (" + xy + "), but RSA-" + b + " falls in about " + Math.round(zz) + ". Anything recorded today gets read." };
+      if (mode === "bigrsa") return { cls: "wait", word: "Bought time, not safety", color: "var(--wait)", w: 2.5,
+        say: lbl + " pushes the break to about " + Math.round(zz) + " years, past this link’s " + xy + ". The price: every handshake on every device is about " + Math.round(costX(bits)) + "× slower, forever, and the years bought rest on a guess." + (algo ? " One better algorithm already took some of them back." : " Tick “a better Shor circuit” to see one paper erase most of them.") + " It still has to move to PQC eventually." };
+      return { cls: "wait", word: "Not yet exposed", color: "var(--wait)", w: 2.5,
+        say: lbl + ": x + y = " + xy + " is under " + Math.round(zz) + " years, so today’s recordings expire before they can be read. Still has to migrate before then." };
+    }
+    if (l.rec === "qkd") return { cls: "gold", word: mode === "stress" ? "Secure · 2 families" : "3 families", color: "var(--gold-2)", w: 5,
+      say: mode === "stress"
+        ? "ML-KEM is revoked, and the key still rests on two independent families: BB84 (physics) and the pre-shared AES-256 key. Still secure, no truck roll. Its secrets (x + y = " + xy + ") outlive any one kind of math, and that’s exactly why it got QKD."
+        : "Three independent families mixed into one key: ML-KEM (lattice math), a BB84 key (physics, tap-evident) and a pre-shared AES-256 key (symmetric). Safe if any one holds. If the QKD alarm trips, the link keeps running on the other two; the power stays on." };
+    if (mode === "stress") return { cls: "wait", word: "Degraded · 1 family", color: "var(--wait)", w: 3,
+      say: "ML-KEM is revoked by policy, one line of configuration. The link moves laterally to the pre-shared AES-256 key, which no quantum computer breaks, so traffic recorded today stays secret unless that key is also stolen. Below our two-family minimum, so the security team is alerted to rotate keys and add a second family (HQC once it’s standardized). A PQC-only link would be " + (xy > z ? "exposed here (x + y = " + xy + " > z = " + z + ")." : "stale by z, but only by luck of its short secrets.") };
+    return { cls: "good", word: l.rec === "ready" ? "2 families · QKD-ready" : "2 families", color: "var(--ok)", w: 2.5, dash: l.rec === "ready" ? "8 5" : null,
+      say: "Two independent families mixed into one key: ML-KEM (lattice math) and a pre-shared AES-256 key (symmetric), then AES-256 on the traffic. No known quantum attack, and it’s a software update plus key handling." + (l.rec === "ready" ? " Short enough to add QKD as a third family later, but not valuable enough to pay for it yet." : "") };
+  }
+  function otherStatus(o) {
+    const xy = o.x + o.y;
+    if (mode === "rsa" || mode === "bigrsa") {
+      const zz = z + extraYears(mode === "rsa" ? 2048 : bits);
+      return xy > zz ? { cls: "bad", word: "EXPOSED" } : { cls: "wait", word: "NOT YET" };
+    }
+    if (mode === "stress" && !o.hash && xy > z) return { cls: "bad", word: "EXPOSED" };
+    return { cls: "good", word: o.hash && mode === "stress" ? "SAFE · NO LATTICES" : "SAFE" };
+  }
+
+  // ---------- map ----------
+  const NS = "http://www.w3.org/2000/svg";
+  const el = (tag, attrs, text) => { const e = document.createElementNS(NS, tag); for (const k in attrs) if (attrs[k] != null) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; return e; };
+  function drawMap() {
+    const svg = $("map"); svg.replaceChildren();
+    LINKS.forEach((l) => {
+      const [x1, y1] = NODES[l.a], [x2, y2] = NODES[l.b], st = linkStatus(l), sel = l.id === selected;
+      if (sel) svg.appendChild(el("line", { x1, y1, x2, y2, stroke: "#ffffff", "stroke-opacity": .25, "stroke-width": st.w + 8, "stroke-linecap": "round" }));
+      svg.appendChild(el("line", { x1, y1, x2, y2, stroke: st.color, "stroke-width": st.w, "stroke-dasharray": st.dash, "stroke-linecap": "round" }));
+      const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
+      svg.appendChild(el("text", { x: mx, y: my - 6, "text-anchor": "middle", class: "sub" }, l.km + " km"));
+      const hit = el("line", { x1, y1, x2, y2, class: "hit", tabindex: 0, role: "button", "aria-label": l.id + ", " + l.km + " km: " + st.word });
+      hit.addEventListener("click", () => { selected = l.id; render(); });
+      hit.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); selected = l.id; render(); } });
+      svg.appendChild(hit);
+    });
+    Object.entries(NODES).forEach(([id, [x, y, name, sub]]) => {
+      const cc = id.startsWith("CC"), w = cc ? 118 : 80, h = cc ? 46 : 40;
+      svg.appendChild(el("rect", { x: x - w / 2, y: y - h / 2, width: w, height: h, rx: 3, fill: "#0c1b2e", stroke: cc ? "var(--gold)" : "var(--line)", "stroke-width": cc ? 2 : 1.5 }));
+      svg.appendChild(el("text", { x, y: sub ? y - 3 : y + 5, "text-anchor": "middle", style: "font-weight:700" }, name));
+      if (sub) svg.appendChild(el("text", { x, y: y + 13, "text-anchor": "middle", class: "sub" }, sub));
+    });
+    const lg = $("legend");
+    lg.innerHTML = (mode === "rsa" || mode === "bigrsa")
+      ? '<span><i class="sw" style="background:var(--trip)"></i>exposed: recordings will be read</span><span><i class="sw" style="background:var(--wait)"></i>not yet exposed</span>'
+      : mode === "stress"
+        ? '<span><i class="sw" style="background:var(--gold-2)"></i>still 2 families: QKD + pre-shared key</span><span><i class="sw" style="background:var(--wait)"></i>degraded: pre-shared key only, security team alerted</span>'
+        : '<span><i class="sw" style="background:var(--gold-2)"></i>ML-KEM + QKD + pre-shared key</span><span><i class="sw" style="background:var(--ok)"></i>ML-KEM + pre-shared key (dashed: QKD-ready later)</span>';
+  }
+
+  function drawAssets() {
+    const box = $("assets"); box.replaceChildren();
+    OTHER.forEach((o) => {
+      const st = otherStatus(o), row = document.createElement("div"); row.className = "asset";
+      const left = document.createElement("span");
+      const prot = (mode === "rsa" || mode === "bigrsa") ? (mode === "rsa" ? "RSA-2048" : "RSA-" + bits) : o.ours;
+      left.innerHTML = "<b></b> <span class='hint'></span>";
+      left.querySelector("b").textContent = o.name;
+      left.querySelector(".hint").textContent = "· x + y = " + (o.x + o.y) + " · " + prot;
+      const tag = document.createElement("span"); tag.className = "tag " + st.cls; tag.textContent = st.word;
+      row.append(left, tag); box.append(row);
+    });
+  }
+
+  function drawDetail() {
+    const l = LINKS.find((k) => k.id === selected), st = linkStatus(l), t = l.t;
+    const rateW = Math.min(100, 100 * Math.log10(Math.max(t.r, 1)) / Math.log10(2000));
+    const minW = 100 * Math.log10(MIN_RATE) / Math.log10(2000);
+    const zz = mode === "bigrsa" ? z + extraYears(bits) : z;
+    $("detail").innerHTML = `
+      <p class="label">Link detail</p>
+      <h2>${l.id} <span class="hint num">· ${l.km} km</span></h2>
+      <p class="hint">${l.carries}</p>
+      <div class="verdict ${st.cls}"><span class="w">${st.word}</span><span>${st.say}</span></div>
+      <dl>
+        <div><dt>1 · Tapper check: would BB84 work here?</dt>
+          <dd class="check">
+            <div class="row"><span>Noise on this cable</span><span class="num">${pct(t.q, 2)}</span></div>
+            <div class="row"><span>Alarm level we’d set (limit 11%)</span><span class="num">${pct(t.a)}</span></div>
+            <div class="bar" aria-hidden="true"><i class="${t.a >= BB84_LIMIT ? "over" : ""}" style="width:${Math.min(100, 100 * t.a / 0.15)}%"></i><b style="left:${100 * BB84_LIMIT / 0.15}%"></b></div>
+            <div class="row"><span>Key rate (need 256 bits/s)</span><span class="num">${fmt(t.r)} bits/s</span></div>
+            <div class="bar" aria-hidden="true"><i class="${t.r < MIN_RATE ? "over" : ""}" style="width:${rateW}%"></i><b style="left:${minW}%"></b></div>
+            <span>${t.ok ? "<b style='color:var(--ok)'>QKD works.</b> " : "<b style='color:var(--trip)'>QKD doesn’t pay here.</b> "}${t.why}</span>
+          </dd></div>
+        <div><dt>2 · Harvest check: Mosca’s rule</dt>
+          <dd><span class="num">x ${l.x} + y ${l.y} = ${l.x + l.y}</span> years vs <span class="num">z = ${Math.round(zz)}</span>${mode === "bigrsa" ? " (" + z + " + " + Math.round(extraYears(bits)) + " bought by RSA-" + bits + ")" : ""}.
+            ${l.x + l.y > zz ? "<b style='color:var(--trip)'>Over the line:</b> RSA traffic recorded today will still matter when it can be read." : "Under the line for now."}</dd></div>
+        <div><dt>3 · Our pick for this link</dt>
+          <dd>${l.rec === "qkd" ? "<b style='color:var(--gold-2)'>ML-KEM + QKD + pre-shared key</b>: QKD works here and the link is high value, so it gets a third family." : l.rec === "ready" ? "<b style='color:var(--ok)'>ML-KEM + pre-shared key, QKD-ready</b>: QKD would work, but the link isn’t valuable enough yet. Revisit after the pilot." : "<b style='color:var(--ok)'>ML-KEM + pre-shared key</b>: QKD doesn’t pay on this cable; two math-independent families cover it."}</dd></div>
+      </dl>`;
+  }
+
+  function drawTiles() {
+    let exposed = 0, total = LINKS.length + OTHER.length;
+    LINKS.forEach((l) => { if (linkStatus(l).cls === "bad") exposed++; });
+    OTHER.forEach((o) => { if (otherStatus(o).cls === "bad") exposed++; });
+    $("tExposed").textContent = exposed + " of " + total;
+    $("tExposed").className = "v " + (exposed ? "bad" : "good");
+    const rsaMode = mode === "rsa" || mode === "bigrsa";
+    $("tQkd").textContent = rsaMode ? "0" : String(LINKS.filter((l) => l.rec === "qkd").length);
+    if (mode === "bigrsa") {
+      $("tCost").textContent = Math.round(costX(bits)) + "×"; $("tCost").className = "v bad";
+      $("tCostS").textContent = "slower decrypt, every handshake, every device";
+      $("tWait").textContent = "+" + Math.round(extraYears(bits)) + " yrs"; $("tWait").className = "v warn";
+      $("tWaitS").textContent = (algo ? "after one better algorithm; " : "if hardware is the only progress; ") + "Shor pays the same " + Math.round(costX(bits)) + "× we do";
+    } else if (mode === "rsa") {
+      $("tCost").textContent = "1×"; $("tCost").className = "v";
+      $("tCostS").textContent = "baseline";
+      $("tWait").textContent = "0 yrs"; $("tWait").className = "v";
+      $("tWaitS").textContent = "Shor breaks it outright";
+    } else {
+      $("tCost").textContent = "≈1×"; $("tCost").className = "v good";
+      $("tCostS").textContent = "ML-KEM is fast; ~1 KB more per handshake";
+      $("tWait").textContent = "n/a"; $("tWait").className = "v good";
+      $("tWaitS").textContent = mode === "stress" ? "every link moved laterally; none went dark" : "no known quantum attack";
+    }
+  }
+
+  function render() {
+    $("zOut").textContent = z + " years";
+    document.querySelectorAll("#sizes .btn").forEach((b) => { b.classList.toggle("on", +b.dataset.bits === bits); b.disabled = mode !== "bigrsa"; });
+    $("algo").disabled = mode !== "bigrsa";
+    drawMap(); drawAssets(); drawDetail(); drawTiles();
+  }
+  document.querySelectorAll("[data-mode]").forEach((b) => b.addEventListener("click", () => {
+    mode = b.dataset.mode;
+    document.querySelectorAll("[data-mode]").forEach((x) => x.classList.toggle("on", x === b));
+    render();
+  }));
+  document.querySelectorAll("#sizes .btn").forEach((b) => b.addEventListener("click", () => { bits = +b.dataset.bits; render(); }));
+  $("z").addEventListener("input", (e) => { z = +e.target.value; render(); });
+  $("algo").addEventListener("change", (e) => { algo = e.target.checked; render(); });
+  render();
+
+  // ---------- drift monitor ----------
+  const HOURS = 720, H = 8.0, SPY = 0.01;
+  const withSpy = (e0, s) => { const q = 0.25 * s; return e0 * (1 - q) + q * (1 - e0); };
+  const E1 = withSpy(E_OPT, SPY), LA = Math.log(E1 / E_OPT), LB = Math.log((1 - E1) / (1 - E_OPT));
+  const K_ALARM = Math.round(alarm(E_OPT) * TEST_BITS);
+  let drift = "quiet", seed = 2026;
+  function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+  function simulate() {
+    const rnd = mulberry32(seed), errs = [], trace = []; let s = 0, fired = null;
+    for (let t = 0; t < HOURS; t++) {
+      let p = E_OPT;
+      if (drift === "spy" && t >= 12 * 24) p = E1;
+      if (drift === "storm" && t >= 8 * 24 && t < 8 * 24 + 6) p = 0.039;
+      let k = 0; for (let i = 0; i < TEST_BITS; i++) if (rnd() < p) k++;
+      errs.push(k);
+      s = Math.max(0, s + k * LA + (TEST_BITS - k) * LB); trace.push(s);
+      if (fired === null && s > H) fired = t;
+    }
+    return { errs, trace, fired };
+  }
+  function drawDrift() {
+    const { errs, trace, fired } = simulate();
+    const svg = $("chart"); svg.replaceChildren();
+    const L = 40, R = 712, Tp = 12, B = 228, maxE = 5, maxC = Math.max(H * 1.6, ...trace) * 1.05;
+    const X = (t) => L + (R - L) * t / (HOURS - 1), YE = (e) => B - (B - Tp) * Math.min(e, maxE) / maxE, YC = (c) => B - (B - Tp) * c / maxC;
+    svg.appendChild(el("rect", { x: L, y: Tp, width: R - L, height: B - Tp, fill: "#091626", stroke: "#22405f" }));
+    for (let d = 0; d <= 30; d += 5) { svg.appendChild(el("line", { x1: X(d * 24), x2: X(d * 24), y1: Tp, y2: B, stroke: "#16304d" })); svg.appendChild(el("text", { x: X(d * 24), y: B + 16, "text-anchor": "middle" }, "day " + d)); }
+    for (let e = 0; e <= maxE; e++) svg.appendChild(el("text", { x: L - 6, y: YE(e) + 4, "text-anchor": "end" }, e + "%"));
+    svg.appendChild(el("text", { x: R + 6, y: YC(H) + 4 }, "flag"));
+    svg.appendChild(el("polyline", { points: errs.map((k, t) => X(t) + "," + YE(100 * k / TEST_BITS)).join(" "), fill: "none", stroke: "#6d7f96", "stroke-width": 1 }));
+    svg.appendChild(el("line", { x1: L, x2: R, y1: YE(100 * K_ALARM / TEST_BITS), y2: YE(100 * K_ALARM / TEST_BITS), stroke: "var(--trip)", "stroke-dasharray": "5 4" }));
+    let trips = 0;
+    errs.forEach((k, t) => { if (k >= K_ALARM) { trips++; svg.appendChild(el("circle", { cx: X(t), cy: YE(100 * k / TEST_BITS), r: 2.6, fill: "var(--trip)" })); } });
+    svg.appendChild(el("line", { x1: L, x2: R, y1: YC(H), y2: YC(H), stroke: "var(--gold-2)", "stroke-dasharray": "2 4" }));
+    svg.appendChild(el("polyline", { points: trace.map((c, t) => X(t) + "," + YC(c)).join(" "), fill: "none", stroke: "var(--gold-2)", "stroke-width": 1.8 }));
+    if (fired !== null) svg.appendChild(el("line", { x1: X(fired), x2: X(fired), y1: Tp, y2: B, stroke: "var(--gold-2)", "stroke-width": 2 }));
+    $("dKeys").textContent = trips + " of " + HOURS;
+    $("dFlag").textContent = fired === null ? "none" : "day " + (fired / 24).toFixed(1);
+    $("dFlag").style.color = fired === null ? "var(--ok)" : "var(--gold-2)";
+    $("dSay").textContent = drift === "quiet"
+      ? "A few keys get thrown away by chance (the 1% false-alarm rate we chose). The drift flag stays down."
+      : drift === "spy"
+      ? (fired !== null ? "The spy starts on day 12. Each extra thrown-away key looks like ordinary noise, but the CUSUM climbs steadily and flags it " + ((fired - 288) / 24).toFixed(1) + " days later. A crew walks the fiber. Privacy amplification already removed what the spy learned." : "This run got lucky. Press Run again: usually the flag comes within about two days.")
+      : "The storm trips the per-key alarm, and the link falls back to ML-KEM as designed. The CUSUM flags it too: a correct “go look at the line,” not a false alarm.";
+  }
+  document.querySelectorAll("[data-drift]").forEach((b) => b.addEventListener("click", () => {
+    drift = b.dataset.drift;
+    document.querySelectorAll("[data-drift]").forEach((x) => x.classList.toggle("on", x === b));
+    drawDrift();
+  }));
+  $("reroll").addEventListener("click", () => { seed = (seed * 9301 + 49297) % 233280 + 1; drawDrift(); });
+  drawDrift();
+})();
+</script>
+</body>
+</html>

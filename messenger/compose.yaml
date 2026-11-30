@@ -1,0 +1,18 @@
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: messenger
+      POSTGRES_PASSWORD: messenger_local_only
+      POSTGRES_DB: messenger_dev
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - messenger-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U messenger -d messenger_dev"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+volumes:
+  messenger-postgres:

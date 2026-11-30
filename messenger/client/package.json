@@ -1,0 +1,45 @@
+{
+  "name": "client",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "lint": "oxlint",
+    "preview": "vite preview",
+    "test": "vitest run tests",
+    "test:e2e": "playwright test",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test:built": "node scripts/smoke-built.mjs",
+    "evaluate": "vitest run bench",
+    "qkd-sim": "node ../qkd-sim/server.ts",
+    "mock-api": "node scripts/mock-api.mjs",
+    "demo:gridlink": "node scripts/demo-gridlink.mjs"
+  },
+  "dependencies": {
+    "@noble/post-quantum": "^0.7.1",
+    "idb": "^8.0.4",
+    "lucide-react": "^1.78.0",
+    "openpgp": "^6.3.3",
+    "phoenix": "^1.8.17",
+    "qrcode.react": "^4.2.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.1",
+    "@types/node": "^24.19.2",
+    "@types/phoenix": "^1.6.8",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.1.2",
+    "jsqr": "^1.4.0",
+    "oxlint": "^1.90.0",
+    "prettier": "^3.10.1",
+    "typescript": "~7.0.2",
+    "vite": "^8.3.6",
+    "vitest": "^5.1.1"
+  }
+}
