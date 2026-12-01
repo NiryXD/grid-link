@@ -71,8 +71,7 @@ Then open **Grid Link** in any conversation's header. The walkthrough is in
 
 ## AI use
 
-This project made full use of AI, as the assignment asks. See [AI_USAGE.md](AI_USAGE.md) for what
-was done by the team, what was done by AI, and how the AI's work was checked.
+We used Claude Code (Claude Opus 5.5) to help build this project.
 
 ## Credits
 

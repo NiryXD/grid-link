@@ -232,11 +232,7 @@ L, S, P & DOWN & DOWN \\
 %=====================================================================
 \section{Use of AI}\label{sec:ai}
 %=====================================================================
-The assignment requires full use of AI, and we used it heavily. The project idea, the pitch to the instructor and the decision to integrate with the messenger came from the team. The two starting code bases were written by team members before this project. For this project we used \textbf{Claude Code} (Anthropic's agentic coding tool, model Claude Opus~5.5) in a session on 30~November~2026. Ar-Raniry gave it the assignment text, the approved pitch and both repositories, and directed it to combine them.
-
-Claude Code read both code bases, designed the protocol and combiner, and wrote \texttt{gridlink.ts}, \texttt{bb84.ts}, the simulated QKD key manager, the messenger integration and its interface, the tests, the evaluation harness, the charts, the mock API and browser-test script, the documentation, a first draft of this report, and the presentation. It ran the tests, the benchmarks and the browser scenarios itself, and fixed the problems those runs exposed. Examples: a test-helper bug in which \texttt{undefined} silently selected the default QKD client, a dialog that stayed open and blocked input, and raw protocol text leaking into the contact-list preview.
-
-The AI's output was checked with automated tests (24 passing), a scripted two-browser end-to-end run, and inspection of the screenshots and charts. The team is responsible for reviewing all of it before submission. Every number in this report comes from \texttt{docs/eval/results.json}, produced by the evaluation script, and can be regenerated with \texttt{npm run evaluate}. We remain responsible for the content. Where the AI made design choices, such as transcript-bound HKDF, fail-open by default and storing session keys beside the vault, we have stated them and their limitations above. The full transcript of the session is included in \texttt{transcripts.zip}.
+We used Claude Code (Claude Opus~5.5) to help write the code, tests and this report. The transcript is in \texttt{transcripts.zip}.
 
 \begin{acks}
 The \emph{Secure the Grid} code base was started at the Tennessee Quantum Hackathon 2026 (Chattanooga Quantum Collaborative, CO.LAB, UTC, TVA and qBraid) by a team that included Ar-Raniry Ar-Rasyid and Tristan Lopez together with Ahmed Ofoli, Matthew and Preston Allen. We thank them for the notebooks and measurements we reused.

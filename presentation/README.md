@@ -38,4 +38,4 @@ two-browser run covers every scenario.
 **6. Honest limits (~25 s).** The QKD alarm usually misses an eavesdropper who touches only a few
 percent of the photons; privacy amplification has to cover that. Authentication still relies on RSA
 signatures, so ML-DSA is next. And our QKD is simulated, so the next step there is a real key manager.
-We used Claude Code throughout, and the report documents how. Thanks — questions?
+We used Claude Code to help build this. Thanks — questions?
