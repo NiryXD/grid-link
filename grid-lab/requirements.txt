@@ -6,3 +6,6 @@ matplotlib==3.11.2
 kyber-py==1.2.0
 cryptography==50.0.2
 jupyterlab
+# Only for rebuilding the decks (Pitch/assets/build/):
+python-pptx
+pillow

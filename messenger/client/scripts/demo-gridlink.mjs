@@ -1,5 +1,6 @@
 // Drives two browsers through the Grid Link scenarios and saves screenshots to ../docs/img.
-// Run with the Phoenix or mock API and Vite running: npm run demo:gridlink
+// Needs: node scripts/mock-api.mjs (or the real Phoenix server), node ../qkd-sim/server.ts,
+// and npm run dev. Run: node scripts/demo-gridlink.mjs
 import { chromium, expect } from '@playwright/test';
 import { mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -7,12 +8,14 @@ import { fileURLToPath } from 'node:url';
 const base = 'http://127.0.0.1:5173';
 const out = new URL('../../docs/img/', import.meta.url);
 await mkdir(out, { recursive: true });
-const shot = (page, name) =>
-  page.screenshot({
-    path: fileURLToPath(new URL(name + '.png', out)),
-    mask: [page.getByPlaceholder('No pre-shared key')],
-    maskColor: '#30333b',
+const shot = (page, name) => page.screenshot({ path: fileURLToPath(new URL(name + '.png', out)) });
+const fiber = (spy) =>
+  fetch('http://127.0.0.1:4100/qkd/sim/fiber', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ spy }),
   });
+
 const browser = await chromium.launch();
 const viewport = { width: 1280, height: 800 };
 const alice = await (await browser.newContext({ viewport })).newPage();
@@ -48,6 +51,7 @@ async function establish(expected) {
 }
 
 try {
+  await fiber(0);
   const aliceFp = await create(alice, base + '/');
   console.log('control center', aliceFp);
   await create(bob, base + '/?contact=' + aliceFp);
@@ -67,8 +71,8 @@ try {
   await bob.getByRole('button', { name: 'Save policy' }).click();
   await close(bob);
 
-  // 1. Both commissioned families are available.
-  await establish('secure · 2');
+  // 1. Normal day: three families.
+  await establish('secure · 3');
   await send(alice, 'Open breaker 7 at 14:00.');
   await expect(bob.locator('.bubble').getByText('Open breaker 7 at 14:00.')).toBeVisible({
     timeout: 30000,
@@ -78,7 +82,18 @@ try {
   await shot(alice, '1-normal-day-panel');
   await close(alice);
 
-  // 2. Revoking ML-KEM leaves the pre-shared key and a degraded session.
+  // 2. Fiber tapped: the QKD alarm drops the physics family, ML-KEM + PSK carry on.
+  await fiber(0.6);
+  await establish('secure · 2');
+  await send(alice, 'Fiber alarm acknowledged, still running.');
+  await expect(bob.locator('.bubble').getByText('Fiber alarm acknowledged')).toBeVisible({
+    timeout: 30000,
+  });
+  await gridModal(alice);
+  await shot(alice, '2-fiber-tapped-panel');
+  await close(alice);
+
+  // 3. Lattice break announced while the fiber is still tapped: one family left, DEGRADED.
   await gridModal(alice);
   await alice.getByRole('group').getByLabel('ML-KEM-768').check();
   await alice.getByRole('button', { name: 'Save policy' }).click();
@@ -88,34 +103,14 @@ try {
   await expect(bob.locator('.bubble').getByText('pre-shared key only')).toBeVisible({
     timeout: 30000,
   });
-  await shot(alice, '2-degraded-conversation');
+  await shot(alice, '3-degraded-conversation');
 
-  // 3. Re-establish with the same revocation and a fail-closed policy at both ends.
-  const failClosed = (page) => page.getByLabel('Fail closed (refuse to send below that number)');
-  for (const page of [alice, bob]) {
-    await gridModal(page);
-    await failClosed(page).check();
-    await page.getByRole('button', { name: 'Save policy' }).click();
-    await close(page);
-  }
-  await establish('down · 0');
-  await send(alice, 'This message should be blocked.');
-  await expect(alice.getByRole('alert')).toContainText('Grid Link is down');
-  await gridModal(alice);
-  await shot(alice, '3-fail-closed-panel');
-  await close(alice);
-
-  // 4. Restoring ML-KEM lets both endpoints resume under the stricter policy.
-  await gridModal(alice);
-  await alice.getByRole('group').getByLabel('ML-KEM-768').uncheck();
-  await alice.getByRole('button', { name: 'Save policy' }).click();
-  await close(alice);
+  // 4. Fiber repaired: back to two families without ML-KEM.
+  await fiber(0);
   await establish('secure · 2');
-  await send(alice, 'Both key sources are available again.');
-  await expect(
-    bob.locator('.bubble').getByText('Both key sources are available again.'),
-  ).toBeVisible();
-  await expect(bob.locator('.bubble').getByText('This message should be blocked.')).toHaveCount(0);
+  await gridModal(alice);
+  await shot(alice, '4-lattice-revoked-panel');
+  await close(alice);
   await shot(bob, '4-substation-history');
   console.log('all scenarios passed');
 } catch (error) {

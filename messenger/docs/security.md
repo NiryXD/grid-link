@@ -26,7 +26,7 @@ Creating or importing a different identity archives the previous encrypted vault
 
 Long-lived OpenPGP encryption keys do not provide forward secrecy or post-compromise recovery. Compromise of a decryption key exposes retained ciphertext history. A ratcheting protocol would require a separate protocol design and recovery model.
 
-The optional Grid Link layer ([gridlink.md](gridlink.md)) seals message bodies with AES-256-GCM under a per-session key derived from the available ML-KEM-768 and pre-shared key sources. For those messages, compromise of the RSA decryption key alone no longer exposes the body. Grid Link session keys are stored unwrapped in IndexedDB beside the vault and are not included in backups. Its handshake is still authenticated by the RSA-4096 OpenPGP signatures.
+The optional Grid Link layer ([gridlink.md](gridlink.md)) seals message bodies with AES-256-GCM under a per-session key derived from ML-KEM-768, a pre-shared key and (simulated) QKD. For those messages, compromise of the RSA decryption key alone no longer exposes the body. Grid Link session keys are stored unwrapped in IndexedDB beside the vault and are not included in backups. Its handshake is still authenticated by the RSA-4096 OpenPGP signatures.
 
 ## Operational boundaries
 

@@ -35,4 +35,25 @@ fig.tight_layout()
 fig.savefig(here / "latency.png", dpi=220)
 fig.savefig(here / "latency.pdf")
 
+# 2. BB84 alarm: two small multiples instead of a dual axis.
+spy = d["spySweep"]
+noise = d["noiseSweep"]
+fig, (a1, a2) = plt.subplots(1, 2, figsize=(6.6, 2.7))
+a1.plot([s["spy"] * 100 for s in spy], [s["alarmRate"] * 100 for s in spy], color=BLUE, lw=2, marker="o", ms=4)
+a1.set_xlabel("photons intercepted by eavesdropper (%)")
+a1.set_ylabel("sessions where alarm trips (%)")
+a1.set_title("Detection", color=INK, fontsize=9, loc="left")
+a2.plot([n["noise"] * 100 for n in noise], [n["falseAlarmRate"] * 100 for n in noise], color=BLUE, lw=2, marker="o", ms=4)
+a2.axvline(2.2, color=MUTED, lw=0.8, ls="--")
+a2.text(2.35, 50, "lab noise floor 2.2%", color=MUTED, fontsize=7)
+a2.set_xlabel("line noise, no eavesdropper (%)")
+a2.set_ylabel("false alarms (%)")
+a2.set_title("False alarms", color=INK, fontsize=9, loc="left")
+for ax in (a1, a2):
+    ax.grid(color=GRID, linewidth=0.8)
+    ax.set_axisbelow(True)
+    ax.set_ylim(-3, 103)
+fig.tight_layout()
+fig.savefig(here / "bb84_alarm.png", dpi=220)
+fig.savefig(here / "bb84_alarm.pdf")
 print("charts written")

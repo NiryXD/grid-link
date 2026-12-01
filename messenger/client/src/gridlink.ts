@@ -1,8 +1,9 @@
-// Grid Link: a hybrid key exchange that draws a session key from two independent
+// Grid Link: a hybrid key exchange that draws a session key from up to three independent
 // families, so the key stays secret while ANY one of them holds:
 //
 //   lattice    ML-KEM-768 (FIPS 203), fresh ephemeral key pair per session
 //   symmetric  a pre-shared 256-bit key loaded at commissioning (Grover leaves 128-bit strength)
+//   physics    a key from a (simulated) BB84 QKD link, fetched by key ID from a key manager
 //
 // Handshake messages travel as ordinary messenger messages, so they are signed by both identity
 // keys and bound to sender, recipient and message ID by the existing protocol. Message bodies
@@ -11,20 +12,19 @@
 import { ml_kem768 } from '@noble/post-quantum/ml-kem.js';
 import { canonical, fingerprintPattern, uuidPattern } from './protocol';
 
-export type Family = 'lattice' | 'symmetric';
-export const families = ['lattice', 'symmetric'] as const;
+export type Family = 'lattice' | 'symmetric' | 'physics';
+export const families: Family[] = ['lattice', 'symmetric', 'physics'];
 export const familyLabel: Record<Family, string> = {
   lattice: 'ML-KEM-768',
   symmetric: 'Pre-shared key',
+  physics: 'QKD (simulated)',
 };
-const prefix = 'gridlink2:';
-const legacyPrefix = 'gridlink1:';
-export const isGridBody = (body: string) =>
-  body.startsWith(prefix) || body.startsWith(legacyPrefix);
+export const prefix = 'gridlink1:';
 
 /** What an operator edits to move a link between families. */
 export interface GridPolicy {
   psk: string | null;
+  qkd: boolean;
   revoked: Family[];
   minFamilies: number;
   /** Refuse to send when fewer than minFamilies are available, instead of running degraded. */
@@ -32,25 +32,33 @@ export interface GridPolicy {
 }
 export const defaultPolicy: GridPolicy = {
   psk: null,
+  qkd: true,
   revoked: [],
   minFamilies: 2,
   failClosed: false,
 };
 
+/** An ETSI GS QKD 014-style key manager client. */
+export interface QkdClient {
+  getKey(peer: string): Promise<{ keyId: string; key: Uint8Array }>;
+  getKeyById(peer: string, keyId: string): Promise<Uint8Array>;
+}
+
 export interface InitMessage {
   t: 'init';
-  v: 2;
+  v: 1;
   sid: string;
   from: string;
   to: string;
   ek: string;
   psk: string | null;
+  qkd: string | null;
   revoked: Family[];
   min: number;
 }
 export interface RespMessage {
   t: 'resp';
-  v: 2;
+  v: 1;
   sid: string;
   from: string;
   to: string;
@@ -59,7 +67,7 @@ export interface RespMessage {
 }
 export interface DataMessage {
   t: 'data';
-  v: 1 | 2;
+  v: 1;
   sid: string;
   n: string;
   c: string;
@@ -84,6 +92,8 @@ export interface Session {
   resp?: RespMessage;
   /** Initiator's ML-KEM decapsulation key, kept only until the response arrives. */
   dk?: string;
+  /** Initiator's QKD key, kept only until the response arrives. */
+  qkdKey?: string;
   key?: string;
   keyFingerprint?: string;
 }
@@ -128,33 +138,26 @@ const b64Field = (value: unknown, max: number) =>
   typeof value === 'string' && value.length <= max && /^[A-Za-z0-9+/]*={0,2}$/.test(value);
 
 export function decode(body: string): GridMessage | null {
-  if (!isGridBody(body)) return null;
-  const legacy = body.startsWith(legacyPrefix);
+  if (!body.startsWith(prefix)) return null;
   const m = JSON.parse(body.slice(prefix.length));
-  const validHeader =
-    m && m.v === (legacy ? 1 : 2) && typeof m.sid === 'string' && uuidPattern.test(m.sid);
-  if (validHeader && m.t === 'data' && b64Field(m.n, 16) && b64Field(m.c, 11000)) return m;
-  if (legacy && validHeader && (m.t === 'init' || m.t === 'resp'))
-    throw new Error('Older Grid Link handshake. Establish a new session.');
   const ok =
-    !legacy &&
-    validHeader &&
-    typeof m.from === 'string' &&
-    typeof m.to === 'string' &&
-    fingerprintPattern.test(m.from) &&
-    fingerprintPattern.test(m.to) &&
-    (m.t === 'init'
-      ? Object.keys(m).length === 9 &&
-        b64Field(m.ek, 1580) &&
-        (m.psk === null || (typeof m.psk === 'string' && /^[0-9a-f]{16}$/.test(m.psk))) &&
-        familyList(m.revoked) &&
-        Number.isSafeInteger(m.min) &&
-        m.min >= 1 &&
-        m.min <= families.length
-      : m.t === 'resp' &&
-        Object.keys(m).length === 7 &&
-        (m.ct === null || b64Field(m.ct, 1452)) &&
-        familyList(m.families));
+    m &&
+    m.v === 1 &&
+    typeof m.sid === 'string' &&
+    uuidPattern.test(m.sid) &&
+    (m.t === 'data'
+      ? b64Field(m.n, 16) && b64Field(m.c, 11000)
+      : fingerprintPattern.test(m.from) &&
+        fingerprintPattern.test(m.to) &&
+        (m.t === 'init'
+          ? b64Field(m.ek, 1580) &&
+            (m.psk === null || /^[0-9a-f]{16}$/.test(m.psk)) &&
+            (m.qkd === null || (typeof m.qkd === 'string' && m.qkd.length <= 64)) &&
+            familyList(m.revoked) &&
+            Number.isSafeInteger(m.min) &&
+            m.min >= 1 &&
+            m.min <= 3
+          : m.t === 'resp' && (m.ct === null || b64Field(m.ct, 1452)) && familyList(m.families)));
   if (!ok) throw new Error('Malformed Grid Link message');
   return m;
 }
@@ -200,7 +203,7 @@ export async function combine(
       name: 'HKDF',
       hash: 'SHA-256',
       salt: transcript as BufferSource,
-      info: enc.encode('gridlink-v2 session key|' + resp.families.join(',')),
+      info: enc.encode('gridlink-v1 session key|' + resp.families.join(',')),
     },
     ikm,
     256,
@@ -214,6 +217,7 @@ export async function initiate(
   self: string,
   peer: string,
   policy: GridPolicy,
+  qkd?: QkdClient,
 ): Promise<{ session: Session; message: InitMessage }> {
   const { publicKey, secretKey } = ml_kem768.keygen();
   const notes: SourceNote[] = [];
@@ -222,14 +226,30 @@ export async function initiate(
     notes.push({ family: 'symmetric', ok: false, detail: 'revoked by policy' });
   else if (!policy.psk) notes.push({ family: 'symmetric', ok: false, detail: 'no key configured' });
   else pskTag = await pskId(parsePsk(policy.psk));
+  let qkdId: string | null = null;
+  let qkdKey: string | undefined;
+  if (policy.revoked.includes('physics'))
+    notes.push({ family: 'physics', ok: false, detail: 'revoked by policy' });
+  else if (!policy.qkd || !qkd)
+    notes.push({ family: 'physics', ok: false, detail: 'no QKD on this link' });
+  else {
+    try {
+      const got = await qkd.getKey(peer);
+      qkdId = got.keyId;
+      qkdKey = b64(got.key);
+    } catch (error) {
+      notes.push({ family: 'physics', ok: false, detail: (error as Error).message });
+    }
+  }
   const message: InitMessage = {
     t: 'init',
-    v: 2,
+    v: 1,
     sid: crypto.randomUUID(),
     from: self,
     to: peer,
     ek: b64(publicKey),
     psk: pskTag,
+    qkd: qkdId,
     revoked: [...policy.revoked].sort(),
     min: policy.minFamilies,
   };
@@ -243,6 +263,7 @@ export async function initiate(
     notes,
     init: message,
     dk: b64(secretKey),
+    qkdKey,
   };
   return { session, message };
 }
@@ -252,6 +273,7 @@ export async function respond(
   self: string,
   init: InitMessage,
   policy: GridPolicy,
+  qkd?: QkdClient,
 ): Promise<{ session: Session; message: RespMessage }> {
   if (init.to !== self) throw new Error('Grid Link request addressed to another identity');
   const revoked = new Set([...policy.revoked, ...init.revoked]);
@@ -279,12 +301,24 @@ export async function respond(
       notes.push({ family: 'symmetric', ok: true, detail: '256-bit commissioning key' });
     }
   }
+  if (revoked.has('physics'))
+    notes.push({ family: 'physics', ok: false, detail: 'revoked by policy' });
+  else if (!init.qkd || !policy.qkd || !qkd)
+    notes.push({ family: 'physics', ok: false, detail: 'no QKD key offered on this link' });
+  else {
+    try {
+      secrets.physics = await qkd.getKeyById(init.from, init.qkd);
+      notes.push({ family: 'physics', ok: true, detail: `QKD key ${init.qkd.slice(0, 8)}` });
+    } catch (error) {
+      notes.push({ family: 'physics', ok: false, detail: (error as Error).message });
+    }
+  }
   const used = families.filter((f) => secrets[f]);
   const min = Math.max(policy.minFamilies, init.min);
   const status = statusFor(used.length, { minFamilies: min, failClosed: policy.failClosed });
   const message: RespMessage = {
     t: 'resp',
-    v: 2,
+    v: 1,
     sid: init.sid,
     from: self,
     to: init.from,
@@ -322,13 +356,13 @@ export async function complete(
     if (family === 'lattice') {
       if (!resp.ct || !session.dk) throw new Error('Missing ML-KEM ciphertext');
       secrets.lattice = ml_kem768.decapsulate(unb64(resp.ct), unb64(session.dk));
-    } else {
+    } else if (family === 'symmetric') {
       if (!init.psk || !policy.psk)
         throw new Error('Peer used a pre-shared key that was not offered');
-      const psk = parsePsk(policy.psk);
-      if ((await pskId(psk)) !== init.psk)
-        throw new Error('The pre-shared key changed during the handshake');
-      secrets.symmetric = psk;
+      secrets.symmetric = parsePsk(policy.psk);
+    } else {
+      if (!init.qkd || !session.qkdKey) throw new Error('Peer used a QKD key that was not offered');
+      secrets.physics = unb64(session.qkdKey);
     }
   }
   const status = statusFor(resp.families.length, {
@@ -339,7 +373,7 @@ export async function complete(
     ...session.notes.filter((n) => !n.ok),
     ...resp.families.map((family) => ({ family, ok: true, detail: 'agreed with peer' })),
   ];
-  const { dk: _dk, ...rest } = session;
+  const { dk: _dk, qkdKey: _qkdKey, ...rest } = session;
   return {
     ...rest,
     resp,
@@ -369,18 +403,14 @@ export async function seal(session: Session, context: MessageContext, plaintext:
   );
   return encode({
     t: 'data',
-    v: 2,
+    v: 1,
     sid: session.sid,
     n: b64(iv),
     c: b64(new Uint8Array(ciphertext)),
   });
 }
 
-export async function open(
-  session: Pick<Session, 'sid' | 'key'>,
-  context: MessageContext,
-  message: DataMessage,
-) {
+export async function open(session: Session, context: MessageContext, message: DataMessage) {
   if (!session.key || message.sid !== session.sid)
     throw new Error('No Grid Link key for this message');
   const plaintext = await crypto.subtle.decrypt(
@@ -393,4 +423,28 @@ export async function open(
     unb64(message.c) as BufferSource,
   );
   return new TextDecoder().decode(plaintext);
+}
+
+/** ETSI GS QKD 014 client for the simulated key manager served under /qkd. */
+export function httpQkd(self: string, base = '/qkd'): QkdClient {
+  async function post(path: string, body: unknown) {
+    const response = await fetch(base + path, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-sae-id': self },
+      body: JSON.stringify(body),
+    }).catch(() => {
+      throw new Error('QKD key manager unreachable');
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.message || `QKD key manager error ${response.status}`);
+    const key = data.keys?.[0];
+    if (!key || typeof key.key_ID !== 'string' || typeof key.key !== 'string')
+      throw new Error('QKD key manager returned no key');
+    return { keyId: key.key_ID as string, key: unb64(key.key) };
+  }
+  return {
+    getKey: (peer) => post(`/api/v1/keys/${peer}/enc_keys`, { number: 1, size: 256 }),
+    getKeyById: async (peer, keyId) =>
+      (await post(`/api/v1/keys/${peer}/dec_keys`, { key_IDs: [{ key_ID: keyId }] })).key,
+  };
 }

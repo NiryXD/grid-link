@@ -1,0 +1,407 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UT Intelligence · Quantum Link Monitor</title>
+<style>
+/* UT Intelligence operations console. Single deliberate dark look: navy, brass gold, signal colors. System fonts only, so it runs offline. */
+:root {
+  --bg: #08131f; --band: #0c1b2e; --panel: #0f2238; --panel-2: #132a45; --line: #22405f;
+  --ink: #e8eef6; --muted: #8fa5bf; --gold: #c9a44c; --gold-2: #e3c578;
+  --ok: #3fb97a; --ok-bg: #0f2c22; --trip: #ef5350; --trip-bg: #351417; --warn: #f0a43a; --warn-bg: #33250e;
+  --fiber: #e3c578; --pqc: #5f7896;
+  --serif: Georgia, "Times New Roman", serif;
+  --sans: "Segoe UI", Arial, sans-serif;
+  --mono: Consolas, "Courier New", monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--sans); font-size: 16px; line-height: 1.45; }
+.banner { background: #1d6b3a; color: #fff; text-align: center; font: 600 12px/1 var(--sans); letter-spacing: .18em; padding: 6px 12px; }
+.wrap { max-width: 1240px; margin: 0 auto; padding: 18px 20px 28px; display: grid; gap: 16px; }
+h1, h2 { margin: 0; }
+p { margin: 0; }
+
+/* Masthead */
+.mast { display: flex; align-items: center; gap: 18px; padding: 14px 18px; background: linear-gradient(180deg, var(--panel-2), var(--panel)); border: 1px solid var(--line); border-top: 3px solid var(--gold); border-radius: 4px; flex-wrap: wrap; }
+.mast img { width: 84px; height: 84px; flex: none; }
+.mast .org { font: 700 13px/1.2 var(--sans); letter-spacing: .28em; color: var(--gold-2); text-transform: uppercase; }
+.mast h1 { font: 700 30px/1.15 var(--serif); letter-spacing: .02em; }
+.mast .sub { color: var(--muted); font-size: 15px; max-width: 70ch; }
+.mast .clock { margin-left: auto; text-align: right; font-family: var(--mono); color: var(--muted); font-size: 13px; line-height: 1.6; }
+.mast .clock b { color: var(--gold-2); font-size: 20px; letter-spacing: .05em; }
+
+.label { font: 700 12px/1 var(--sans); letter-spacing: .2em; text-transform: uppercase; color: var(--gold); }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 16px; display: grid; gap: 12px; align-content: start; min-width: 0; }
+
+/* Scenario buttons */
+.stories { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 900px) { .stories { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.story { text-align: left; padding: 12px 14px; border-radius: 4px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); cursor: pointer; display: grid; gap: 3px; font: inherit; }
+.story .k { font: 700 11px/1 var(--mono); color: var(--gold); letter-spacing: .1em; }
+.story b { font-size: 17px; }
+.story span { font-size: 13.5px; color: var(--muted); }
+.story:hover { border-color: var(--gold); }
+.story.on { border-color: var(--gold); background: #1a2f4b; box-shadow: inset 4px 0 0 var(--gold); }
+button:focus-visible, summary:focus-visible, input:focus-visible { outline: 2px solid var(--gold-2); outline-offset: 2px; }
+
+/* Main */
+.main { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); gap: 16px; }
+@media (max-width: 900px) { .main { grid-template-columns: minmax(0, 1fr); } }
+svg { width: 100%; height: auto; display: block; }
+.map text { font-family: var(--sans); font-size: 13px; fill: var(--ink); }
+.map .sub { fill: var(--muted); font-size: 11.5px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--muted); }
+.sw { display: inline-block; width: 22px; height: 4px; vertical-align: middle; margin-right: 6px; }
+
+.status { border: 1px solid var(--ok); background: var(--ok-bg); border-radius: 4px; padding: 16px; display: grid; gap: 12px; }
+.status.trip { border-color: var(--trip); background: var(--trip-bg); }
+.status.warn { border-color: var(--warn); background: var(--warn-bg); }
+.status .lvl { font: 700 12px/1 var(--mono); letter-spacing: .14em; color: var(--muted); }
+.status .word { font: 800 34px/1.05 var(--sans); letter-spacing: .04em; text-transform: uppercase; color: var(--ok); }
+.status.trip .word { color: var(--trip); }
+.status.warn .word { color: var(--warn); }
+.status dl { margin: 0; display: grid; gap: 10px; }
+.status dt { font: 700 11px/1 var(--sans); letter-spacing: .16em; color: var(--muted); text-transform: uppercase; margin-bottom: 4px; }
+.status dd { margin: 0; font-size: 16px; }
+.power { display: flex; align-items: center; gap: 10px; font-weight: 700; }
+.dot { width: 12px; height: 12px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 8px var(--ok); flex: none; }
+
+.gauge { display: grid; gap: 6px; }
+.gauge .track { position: relative; height: 20px; background: #091626; border: 1px solid var(--line); border-radius: 2px; overflow: hidden; }
+.gauge .fill { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--ok); }
+.gauge .fill.over { background: var(--trip); }
+.gauge .mark { position: absolute; top: 0; bottom: 0; width: 3px; background: var(--gold-2); left: 33.333%; }
+.gauge .scale { display: flex; justify-content: space-between; font: 12px var(--mono); color: var(--muted); }
+.gauge .scale b { color: var(--gold-2); }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+@media (prefers-reduced-motion: no-preference) { .gauge .fill { transition: width .5s ease, background-color .3s; } }
+
+/* Incident log */
+.log { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow-y: auto; font-family: var(--mono); font-size: 13.5px; }
+.log li { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 12px; padding: 7px 0; border-top: 1px dashed var(--line); }
+.log li:first-child { border-top: none; }
+.log time { color: var(--muted); }
+.log .t { color: var(--trip); } .log .w { color: var(--warn); } .log .o { color: var(--ok); }
+.btn { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 3px; border: 1px solid var(--line); background: var(--panel-2); color: var(--ink); cursor: pointer; }
+.btn:hover { border-color: var(--gold); }
+
+/* Engineer view */
+details.eng { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; }
+details.eng > summary { cursor: pointer; padding: 14px 16px; font-weight: 700; letter-spacing: .04em; }
+details.eng > summary span { font-weight: 400; color: var(--muted); margin-left: 8px; font-size: 14px; }
+.engbody { padding: 0 16px 16px; display: grid; gap: 16px; }
+.egrid, .charts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+@media (max-width: 900px) { .egrid, .charts { grid-template-columns: minmax(0, 1fr); } }
+.ctl { display: grid; gap: 6px; }
+.ctl label { display: flex; justify-content: space-between; gap: 12px; font-weight: 600; }
+.ctl label .num { color: var(--gold-2); }
+.hint { color: var(--muted); font-size: 13px; }
+input[type=range] { width: 100%; accent-color: var(--gold); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chips button.on { border-color: var(--gold); background: #1a2f4b; }
+.custom { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); flex-wrap: wrap; }
+.custom input { width: 70px; font: 14px var(--mono); padding: 4px 6px; border: 1px solid var(--line); border-radius: 3px; background: #091626; color: var(--ink); }
+.readouts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; align-content: start; }
+.ro { display: grid; gap: 2px; border-top: 1px solid var(--line); padding-top: 8px; }
+.ro .k { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+.ro .v { font: 700 21px var(--mono); }
+.charts svg text { font-family: var(--sans); font-size: 11px; fill: var(--muted); }
+.num { font-family: var(--mono); }
+.foot { color: var(--muted); font-size: 12.5px; max-width: 100ch; }
+</style>
+</head>
+<body>
+<div class="banner">UNCLASSIFIED // FOR DEMONSTRATION ONLY // SIMULATED DATA</div>
+<div class="wrap">
+  <header class="mast">
+    <img src="ut_intelligence_seal.png" alt="UT Intelligence seal">
+    <div style="display:grid;gap:4px;min-width:0">
+      <p class="org">UT Intelligence</p>
+      <h1>Quantum Link Monitor</h1>
+      <p class="sub">Watches the quantum-key fiber between a utility’s control center and its substations. If anyone taps the cable, it throws the key away and switches to backup encryption, so the lights stay on.</p>
+    </div>
+    <div class="clock"><b id="clock">--:--:--</b><br>GRID FIBER WATCH<br>LINK CC1–S1 · 3.4 KM</div>
+  </header>
+
+  <section style="display:grid;gap:8px" aria-label="Scenarios">
+    <p class="label">Select scenario</p>
+    <div class="stories" role="group" aria-label="Scenarios">
+      <button type="button" class="story on" data-story="normal"><span class="k">SCENARIO 1</span><b>Normal day</b><span>Keys flow, nothing to see</span></button>
+      <button type="button" class="story" data-story="tap"><span class="k">SCENARIO 2</span><b>Someone taps the fiber</b><span>A spy reads every light pulse</span></button>
+      <button type="button" class="story" data-story="careful"><span class="k">SCENARIO 3</span><b>A careful spy</b><span>Reads only a few pulses</span></button>
+      <button type="button" class="story" data-story="storm"><span class="k">SCENARIO 4</span><b>Storm shakes the cable</b><span>Wind adds noise, no spy</span></button>
+    </div>
+  </section>
+
+  <div class="main">
+    <section class="panel" aria-label="Operations map">
+      <p class="label">Operations map · city grid network</p>
+      <svg class="map" id="map" viewBox="0 0 600 380" role="img" aria-label="Network map: two control centers and eight substations; three links use quantum keys"></svg>
+      <div class="legend">
+        <span><span class="sw" style="background:var(--fiber)"></span>Quantum keys + ML-KEM + pre-shared key</span>
+        <span><span class="sw" style="background:var(--pqc)"></span>ML-KEM + pre-shared key (no quantum keys)</span>
+      </div>
+    </section>
+
+    <section class="panel" aria-label="Link status">
+      <p class="label">Link status · CC1 to S1</p>
+      <div class="status" id="status" aria-live="polite">
+        <span class="lvl" id="lvl">THREAT LEVEL: LOW</span>
+        <span class="word" id="word">Secure</span>
+        <dl>
+          <div><dt>What’s happening</dt><dd id="what"></dd></div>
+          <div><dt>What the system did</dt><dd id="did"></dd></div>
+        </dl>
+        <div class="power"><span class="dot" aria-hidden="true"></span><span id="power">Power stays on</span></div>
+      </div>
+      <div class="gauge">
+        <div class="row" style="justify-content:space-between"><b>Disturbance on the line</b><span id="gaugeText" class="num"></span></div>
+        <div class="track"><div class="fill" id="fill"></div><div class="mark" title="Alarm line"></div></div>
+        <div class="scale"><span>QUIET</span><b>ALARM LINE</b><span>3× ALARM</span></div>
+      </div>
+    </section>
+  </div>
+
+  <section class="panel" aria-label="Incident log">
+    <div class="row" style="justify-content:space-between">
+      <p class="label">Incident log</p>
+      <div class="row"><button type="button" class="btn" id="pause">Pause</button><button type="button" class="btn" id="clear">Clear log</button></div>
+    </div>
+    <ul class="log" id="log"></ul>
+  </section>
+
+  <details class="eng" id="eng">
+    <summary>Engineer view <span>the math behind the alarm, for technical questions</span></summary>
+    <div class="engbody">
+      <div class="egrid">
+        <div style="display:grid;gap:14px">
+          <div class="ctl">
+            <label for="noise">Normal line noise <span class="num" id="noiseOut"></span></label>
+            <input type="range" id="noise" min="0" max="10" step="0.1" value="1.4">
+            <div class="chips" role="group" aria-label="Noise presets">
+              <button type="button" class="btn on" data-noise="1.4">Quiet fiber, 1.4%</button>
+              <button type="button" class="btn" data-noise="3.9">Windy aerial fiber, 3.9%</button>
+            </div>
+            <div class="custom"><label for="ours">Our measured value (%)</label><input id="ours" inputmode="decimal" placeholder="e.g. 2.2"><button type="button" class="btn" id="useOurs">Use</button></div>
+            <p class="hint">Presets are error rates EPB measured on its own fiber (Evans et al. 2021). Enter our IonQ Forte or H2 emulator number to set the alarm from our own run.</p>
+          </div>
+          <div class="ctl">
+            <label for="spy">Share of light the spy reads <span class="num" id="spyOut"></span></label>
+            <input type="range" id="spy" min="0" max="100" step="1" value="0">
+            <p class="hint">Intercept-resend: each pulse the spy reads causes an error 25% of the time.</p>
+          </div>
+          <div class="ctl">
+            <label>Bits checked per key</label>
+            <div class="chips" role="group" aria-label="Bits checked">
+              <button type="button" class="btn" data-n="50">50</button>
+              <button type="button" class="btn" data-n="200">200</button>
+              <button type="button" class="btn on" data-n="1000">1,000</button>
+            </div>
+          </div>
+        </div>
+        <div class="readouts">
+          <div class="ro"><span class="k">Expected error rate</span><span class="v" id="qber"></span></div>
+          <div class="ro"><span class="k">Alarm level</span><span class="v" id="alarm" style="color:var(--gold-2)"></span></div>
+          <div class="ro"><span class="k">Chance spy is caught</span><span class="v" id="catch"></span></div>
+          <div class="ro"><span class="k">Spy can hide up to</span><span class="v" id="hide"></span></div>
+          <div class="ro"><span class="k">False alarms</span><span class="v" id="fa"></span></div>
+          <div class="ro"><span class="k">Key left after cleanup</span><span class="v" id="left"></span></div>
+        </div>
+      </div>
+      <div class="charts">
+        <div><p class="label" style="margin-bottom:8px">Error rate vs. share the spy reads</p><svg id="c1" viewBox="0 0 520 300" role="img" aria-label="Error rate against the alarm level"></svg></div>
+        <div><p class="label" style="margin-bottom:8px">Chance the alarm catches the spy</p><svg id="c2" viewBox="0 0 520 300" role="img" aria-label="Chance of catching the spy"></svg></div>
+      </div>
+      <p class="foot">Error rate = e0 + q − 2·e0·q with q = 0.25 × share read. The alarm is the smallest error count that noise alone reaches at most 1% of the time (binomial). Key left after cleanup uses BB84’s rate 1 − 2h(Q); BB84 can’t make a key above about 11%. Same model as the threshold cell in 1_bb84_eavesdropper.ipynb. The scenarios use 1,000 checked bits per key and an alarm calibrated on quiet fiber (1.4%).</p>
+    </div>
+  </details>
+
+  <p class="foot">UT Intelligence · Tennessee Quantum Hackathon 2026, Secure the Grid. A simulation for demonstration: noise presets come from EPB’s 2021 field test of quantum key distribution on its own fiber. UT Intelligence is a student team, not a government agency.</p>
+</div>
+<div class="banner">UNCLASSIFIED // FOR DEMONSTRATION ONLY // SIMULATED DATA</div>
+
+<script>
+(function () {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const FA_TARGET = 0.01, BB84_LIMIT = 0.11;
+
+  // ---------- shared math (same model as the notebook) ----------
+  function binomTail(n, p, k) {
+    if (k <= 0) return 1;
+    if (k > n) return 0;
+    p = Math.min(Math.max(p, 1e-12), 1 - 1e-12);
+    let logPmf = n * Math.log(1 - p), total = 0;
+    const r = Math.log(p / (1 - p));
+    for (let i = 0; i <= n; i++) {
+      if (i >= k) total += Math.exp(logPmf);
+      logPmf += Math.log((n - i) / (i + 1)) + r;
+    }
+    return Math.min(1, total);
+  }
+  const qberWith = (e0, share) => { const q = 0.25 * share; return e0 * (1 - q) + q * (1 - e0); };
+  function alarmCount(n, e0) {
+    const base = Math.max(e0, 1e-9);
+    for (let k = 0; k <= n + 1; k++) if (binomTail(n, base, k) <= FA_TARGET) return k;
+    return n + 1;
+  }
+  const h2 = (p) => (p <= 0 || p >= 1) ? 0 : -p * Math.log2(p) - (1 - p) * Math.log2(1 - p);
+  const pct = (x, d = 1) => (100 * x).toFixed(d) + "%";
+
+  // ---------- operator view ----------
+  const N = 1000, K_ALARM = alarmCount(N, 0.014);   // alarm calibrated on quiet fiber (EPB, 1.4%)
+  const STORIES = {
+    normal: { noise: 0.014, spy: 0,
+      what: "Normal background noise on the fiber, the same level we measured when we set the alarm.",
+      did: "Keeps making fresh encryption keys, about one a second.", power: "Power stays on" },
+    tap: { noise: 0.014, spy: 1,
+      what: "Someone is reading the light on the fiber. Reading quantum light disturbs it, and the disturbance is far above normal.",
+      did: "Threw the key away, switched this link to backup encryption, and alerted the security team.", power: "Power stays on: the link never went down" },
+    careful: { noise: 0.014, spy: 0.015,
+      what: "A spy reads 1 or 2 of every 100 light pulses, too few to stand out from normal noise.",
+      did: "Kept the key but shrank it with a cleanup step, so the little the spy saw is useless. Tapping more trips the alarm.", power: "Power stays on" },
+    storm: { noise: 0.039, spy: 0,
+      what: "Wind is shaking the overhead cable and adding noise. There is no spy, but the system can’t tell yet.",
+      did: "Played it safe: threw the key away and switched to backup encryption. A crew checks the line, then the alarm is re-set for the new noise level.", power: "Power stays on: a false alarm costs one key, not an outage" }
+  };
+  let story = "normal", paused = false, lastState = "";
+
+  const clock = () => new Date().toTimeString().slice(0, 8);
+  setInterval(() => { $("clock").textContent = clock(); }, 1000);
+  $("clock").textContent = clock();
+
+  function sampleErrors(n, p) { let e = 0; for (let i = 0; i < n; i++) if (Math.random() < p) e++; return e; }
+  function log(cls, text) {
+    const li = document.createElement("li");
+    const t = document.createElement("time"); t.textContent = clock();
+    const s = document.createElement("span"); s.className = cls; s.textContent = text;
+    li.append(t, s); $("log").prepend(li);
+    while ($("log").children.length > 40) $("log").lastChild.remove();
+  }
+
+  const NS = "http://www.w3.org/2000/svg";
+  const el = (tag, attrs, text) => { const e = document.createElementNS(NS, tag); for (const a in attrs) e.setAttribute(a, attrs[a]); if (text != null) e.textContent = text; return e; };
+  const NODES = {
+    CC1: [300, 130, "CC1", "control center"], CC2: [300, 270, "CC2", "backup center"],
+    S1: [80, 80, "S1", "3.4 km"], S2: [80, 220, "S2", "10.2 km"], S3: [300, 30, "S3", "8 km"], S8: [300, 355, "S8", "90 km"],
+    S5: [520, 50, "S5", "30 km"], S7: [520, 150, "S7", "60 km"], S4: [520, 250, "S4", "12 km"], S6: [520, 340, "S6", "35 km"]
+  };
+  const LINKS = [["CC1", "S1", 1], ["CC1", "S2", 1], ["CC1", "CC2", 1], ["CC1", "S3", 0], ["CC1", "S5", 0], ["CC1", "S7", 0], ["CC2", "S4", 0], ["CC2", "S6", 0], ["CC2", "S8", 0]];
+  function drawMap(state) {
+    const svg = $("map"); svg.replaceChildren();
+    LINKS.forEach(([a, b, q]) => {
+      const [x1, y1] = NODES[a], [x2, y2] = NODES[b];
+      const watched = a === "CC1" && b === "S1";
+      let color = q ? "var(--fiber)" : "var(--pqc)";
+      if (watched && state === "trip") color = "var(--trip)";
+      if (watched && state === "warn") color = "var(--warn)";
+      svg.appendChild(el("line", { x1, y1, x2, y2, stroke: color, "stroke-width": q ? 5 : 2.5, "stroke-dasharray": q ? (watched && state !== "ok" ? "10 6" : "none") : "6 5", "stroke-linecap": "round" }));
+    });
+    Object.entries(NODES).forEach(([id, [x, y, name, sub]]) => {
+      const cc = id.startsWith("CC");
+      const w = cc ? 118 : 74, h = cc ? 46 : 40;
+      svg.appendChild(el("rect", { x: x - w / 2, y: y - h / 2, width: w, height: h, rx: 3, fill: "#0c1b2e", stroke: cc ? "var(--gold)" : "var(--line)", "stroke-width": cc ? 2 : 1.5 }));
+      svg.appendChild(el("text", { x, y: y - 3, "text-anchor": "middle", style: "font-weight:700" }, name));
+      svg.appendChild(el("text", { x, y: y + 13, "text-anchor": "middle", class: "sub" }, sub));
+    });
+  }
+
+  function tick() {
+    if (paused) return;
+    const s = STORIES[story];
+    const errors = sampleErrors(N, qberWith(s.noise, s.spy));
+    const ratio = errors / K_ALARM;
+    const tripped = errors >= K_ALARM;
+    // A spy story that trips is an intruder; noise that trips (storm, a rare spike) is a check, not an accusation.
+    const state = !tripped ? "ok" : (story === "tap" || story === "careful") ? "trip" : "warn";
+    $("fill").style.width = Math.min(100, (ratio / 3) * 100) + "%";
+    $("fill").classList.toggle("over", tripped);
+    $("gaugeText").textContent = ratio >= 3 ? Math.round(ratio) + "× the alarm line" : Math.round(ratio * 100) + "% of the alarm line";
+    $("status").className = "status" + (state === "trip" ? " trip" : state === "warn" ? " warn" : "");
+    $("word").textContent = state === "trip" ? "Intrusion detected" : state === "warn" ? "Line anomaly" : "Secure";
+    $("lvl").textContent = state === "trip" ? "THREAT LEVEL: HIGH" : state === "warn" ? "THREAT LEVEL: ELEVATED" : "THREAT LEVEL: LOW";
+    let what = s.what, did = s.did;
+    if (tripped && story === "careful") { what = "The spy got unlucky: this round’s check caught their extra errors."; did = STORIES.tap.did; }
+    if (tripped && story === "normal") { what = "A rare noise spike crossed the alarm line. It happens about once in a hundred keys."; did = "Played it safe: threw this key away and made a new one. Backup encryption covered the gap."; }
+    $("what").textContent = what; $("did").textContent = did; $("power").textContent = s.power;
+    drawMap(state);
+    if (state !== lastState || Math.random() < 0.25) {
+      if (state === "trip") log("t", "CC1–S1  INTRUSION: tapping detected. Key destroyed, link on backup encryption, security team alerted.");
+      else if (state === "warn" && story === "normal") log("w", "CC1–S1  ANOMALY: one-off noise spike over the alarm line. Key destroyed, new key made.");
+      else if (state === "warn") log("w", "CC1–S1  ANOMALY: disturbance over the alarm line, no clear spy. Key destroyed, backup encryption on, crew dispatched.");
+      else if (story === "careful") log("o", "CC1–S1  OK: new key made. Slightly noisy, under the alarm line. Key shrunk by the cleanup step.");
+      else log("o", "CC1–S1  OK: new key made and delivered.");
+    }
+    lastState = state;
+  }
+  document.querySelectorAll("[data-story]").forEach((b) => b.addEventListener("click", () => {
+    story = b.dataset.story; lastState = "";
+    document.querySelectorAll("[data-story]").forEach((x) => x.classList.toggle("on", x === b));
+    paused = false; $("pause").textContent = "Pause";
+    tick();
+  }));
+  $("pause").addEventListener("click", () => { paused = !paused; $("pause").textContent = paused ? "Resume" : "Pause"; });
+  $("clear").addEventListener("click", () => $("log").replaceChildren());
+
+  // ---------- engineer view ----------
+  const st = { e0: 0.014, spy: 0, n: 1000 };
+  function model() {
+    const k = alarmCount(st.n, st.e0), T = k / st.n, Q = qberWith(st.e0, st.spy);
+    return { k, T, Q, catchP: binomTail(st.n, Q, k), faP: binomTail(st.n, Math.max(st.e0, 1e-9), k),
+      hide: Math.max(0, Math.min(1, (T - st.e0) / (0.25 * (1 - 2 * st.e0)))), left: Math.max(0, 1 - 2 * h2(Q)) };
+  }
+  const box = { l: 46, r: 14, t: 14, b: 36, w: 520, h: 300 };
+  const X = (x) => box.l + x * (box.w - box.l - box.r);
+  function axes(svg, yMax, ticks) {
+    const Y = (y) => box.h - box.b - (y / yMax) * (box.h - box.t - box.b);
+    ticks.forEach((v) => {
+      svg.appendChild(el("line", { x1: box.l, x2: box.w - box.r, y1: Y(v), y2: Y(v), stroke: "var(--line)", "stroke-width": 1 }));
+      svg.appendChild(el("text", { x: box.l - 6, y: Y(v) + 4, "text-anchor": "end" }, Math.round(v * 100) + "%"));
+    });
+    [0, 0.25, 0.5, 0.75, 1].forEach((v) => svg.appendChild(el("text", { x: X(v), y: box.h - box.b + 16, "text-anchor": "middle" }, Math.round(v * 100) + "%")));
+    svg.appendChild(el("text", { x: X(0.5), y: box.h - 4, "text-anchor": "middle" }, "share of light the spy reads"));
+    return Y;
+  }
+  const path = (fn, Y, steps = 80) => { let d = ""; for (let i = 0; i <= steps; i++) { const x = i / steps; d += (i ? "L" : "M") + X(x).toFixed(1) + " " + Y(fn(x)).toFixed(1); } return d; };
+  function renderEng() {
+    const m = model();
+    $("noiseOut").textContent = pct(st.e0); $("spyOut").textContent = Math.round(st.spy * 100) + "%";
+    $("qber").textContent = pct(m.Q); $("alarm").textContent = pct(m.T); $("catch").textContent = st.spy === 0 ? "n/a" : pct(m.catchP, 0);
+    $("hide").textContent = pct(m.hide, 0); $("fa").textContent = pct(m.faP, 2); $("left").textContent = pct(m.left, 0);
+    document.querySelectorAll("[data-noise]").forEach((b) => b.classList.toggle("on", Math.abs(+b.dataset.noise / 100 - st.e0) < 1e-9));
+    document.querySelectorAll("[data-n]").forEach((b) => b.classList.toggle("on", +b.dataset.n === st.n));
+    let svg = $("c1"); svg.replaceChildren();
+    let Y = axes(svg, 0.3, [0, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3]);
+    svg.appendChild(el("rect", { x: X(0), y: box.t, width: X(m.hide) - X(0), height: box.h - box.t - box.b, fill: "var(--gold)", opacity: 0.12 }));
+    svg.appendChild(el("line", { x1: X(0), x2: X(1), y1: Y(BB84_LIMIT), y2: Y(BB84_LIMIT), stroke: "var(--trip)", "stroke-width": 1.5, "stroke-dasharray": "2 4" }));
+    svg.appendChild(el("text", { x: X(1) - 2, y: Y(BB84_LIMIT) - 6, "text-anchor": "end", style: "fill:var(--trip)" }, "11%: no key possible"));
+    svg.appendChild(el("line", { x1: X(0), x2: X(1), y1: Y(m.T), y2: Y(m.T), stroke: "var(--gold-2)", "stroke-width": 2, "stroke-dasharray": "6 4" }));
+    svg.appendChild(el("text", { x: X(0) + 4, y: Y(m.T) - 6, style: "fill:var(--gold-2);font-weight:600" }, "alarm " + pct(m.T)));
+    svg.appendChild(el("path", { d: path((x) => qberWith(st.e0, x), Y), fill: "none", stroke: "var(--ok)", "stroke-width": 2.5 }));
+    svg.appendChild(el("circle", { cx: X(st.spy), cy: Y(m.Q), r: 6, fill: m.Q >= m.T ? "var(--trip)" : "var(--ok)", stroke: "var(--panel)", "stroke-width": 2 }));
+    svg = $("c2"); svg.replaceChildren();
+    Y = axes(svg, 1, [0, 0.25, 0.5, 0.75, 1]);
+    const curve = (n) => { const k = alarmCount(n, st.e0); return (x) => binomTail(n, qberWith(st.e0, x), k); };
+    [50, 200, 1000].forEach((n) => svg.appendChild(el("path", { d: path(curve(n), Y, 50), fill: "none", stroke: n === st.n ? "var(--gold-2)" : "var(--pqc)", "stroke-width": n === st.n ? 2.5 : 1.5 })));
+    svg.appendChild(el("circle", { cx: X(st.spy), cy: Y(m.catchP), r: 6, fill: "var(--gold-2)", stroke: "var(--panel)", "stroke-width": 2 }));
+  }
+  $("noise").addEventListener("input", (e) => { st.e0 = +e.target.value / 100; renderEng(); });
+  $("spy").addEventListener("input", (e) => { st.spy = +e.target.value / 100; renderEng(); });
+  document.querySelectorAll("[data-noise]").forEach((b) => b.addEventListener("click", () => { st.e0 = +b.dataset.noise / 100; $("noise").value = b.dataset.noise; renderEng(); }));
+  document.querySelectorAll("[data-n]").forEach((b) => b.addEventListener("click", () => { st.n = +b.dataset.n; renderEng(); }));
+  $("useOurs").addEventListener("click", () => {
+    const v = parseFloat(($("ours").value || "").replace("%", ""));
+    if (!isFinite(v) || v < 0 || v > 10) { $("ours").setCustomValidity("Enter a number from 0 to 10"); $("ours").reportValidity(); return; }
+    $("ours").setCustomValidity(""); st.e0 = v / 100; $("noise").value = v; renderEng();
+  });
+  $("eng").addEventListener("toggle", () => { if ($("eng").open) renderEng(); });
+
+  drawMap("ok");
+  tick();
+  setInterval(tick, 1500);
+})();
+</script>
+</body>
+</html>
