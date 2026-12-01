@@ -21,7 +21,7 @@ failing closed.
 
 - **Ar-Raniry Ar-Rasyid**
 - **Alex Rother**
-- **Magnus**
+- **Magnus Terry**
 - **Tristan Lopez**
 
 ## What's here

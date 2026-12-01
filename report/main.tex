@@ -19,7 +19,7 @@
 \author{Tristan Lopez}
 \affiliation{\institution{University of Tennessee, Knoxville}\country{USA}}
 
-\renewcommand{\shortauthors}{Ar-Rasyid, Rother, Magnus, and Lopez}
+\renewcommand{\shortauthors}{Ar-Rasyid, Rother, Terry, and Lopez}
 
 \begin{abstract}
 A power grid is built to last forty years. Any single kind of cryptography it adopts today may not. RSA and elliptic curves fall to a large quantum computer, post-quantum candidates such as SIDH and Rainbow have been broken outright, and quantum key distribution (QKD) is short-range and depends on fibers that can be cut or tapped. We built \emph{Grid Link}, a key exchange that draws every session key from up to three independent families: ML-KEM-768 (lattice), a pre-shared 256-bit key (symmetric), and BB84 QKD (physics, simulated). A transcript-bound HKDF combiner keeps the key secret while \emph{any one} family holds. An operator policy decides how many families a link needs and whether it fails open or closed. We implemented Grid Link in TypeScript, served the QKD keys through a simulated ETSI GS QKD 014 key manager, and integrated the exchange into a teammate's end-to-end encrypted messenger, where it authenticates itself through the messenger's existing OpenPGP signatures. 24 automated tests and a scripted two-browser run pass. A full three-family handshake takes a median of 13\,ms, against 43\,ms for the messenger's existing RSA-4096 encrypt-and-sign of a single message. All 16 combinations of failed families and fail-open/fail-closed policy give the intended result, and in 300 sessions with 30\% of QKD links tapped, every session remained secure.
