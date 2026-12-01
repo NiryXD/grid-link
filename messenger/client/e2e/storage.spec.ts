@@ -46,7 +46,7 @@ test('a legacy tab blocks upgrades visibly, then startup recovers without losing
   );
   await expect(page.getByRole('button', { name: 'Login', exact: true })).toBeVisible();
   const stored = await page.evaluate(async () => {
-    const request = indexedDB.open('messenger-v1', 3);
+    const request = indexedDB.open('messenger-v1');
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       request.onsuccess = () => resolve(request.result);
       request.onerror = reject;
@@ -67,7 +67,7 @@ test('existing tabs release their connections for future database upgrades', asy
   await page.goto('/');
   await expect(page.getByRole('button', { name: 'Create account', exact: true })).toBeVisible();
   const version = await page.evaluate(async () => {
-    const request = indexedDB.open('messenger-v1', 4);
+    const request = indexedDB.open('messenger-v1', 6);
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       request.onsuccess = () => resolve(request.result);
       request.onerror = reject;
@@ -76,8 +76,75 @@ test('existing tabs release their connections for future database upgrades', asy
     db.close();
     return version;
   });
-  expect(version).toBe(4);
+  expect(version).toBe(6);
   await expect(page.getByRole('heading', { name: 'Update ready.' })).toBeVisible();
+});
+
+test('upgrading Grid Link keeps only the data needed to read prior sessions', async ({ page }) => {
+  await page.route('**/legacy-storage-holder', (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<title>Legacy database holder</title>' }),
+  );
+  await page.goto('/legacy-storage-holder');
+  await page.evaluate(async () => {
+    const request = indexedDB.open('messenger-v1', 4);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      db.createObjectStore('settings');
+      db.createObjectStore('contacts');
+      db.createObjectStore('messages', { keyPath: 'cursor' });
+      db.createObjectStore('identities', { keyPath: 'vault.fingerprint' });
+      db.createObjectStore('rejected', { keyPath: 'row.cursor' });
+      const sessions = db.createObjectStore('gridSessions');
+      sessions.put(
+        { sid: 'established', peer: 'peer', status: 'secure', key: 'stored-key', init: {} },
+        'owner:established',
+      );
+      sessions.put(
+        { sid: 'pending', peer: 'peer', status: 'pending', dk: 'private-key' },
+        'owner:pending',
+      );
+      db.createObjectStore('gridPolicies').put(
+        {
+          psk: 'commissioned-key',
+          revoked: ['lattice', 'retired'],
+          minFamilies: 3,
+          failClosed: true,
+          extra: true,
+        },
+        'owner:peer',
+      );
+    };
+    await new Promise<void>((resolve, reject) => {
+      request.onsuccess = () => {
+        request.result.close();
+        resolve();
+      };
+      request.onerror = reject;
+    });
+  });
+
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Create account', exact: true })).toBeVisible();
+  const records = await page.evaluate(async () => {
+    const request = indexedDB.open('messenger-v1');
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = reject;
+    });
+    const read = (store: string) =>
+      new Promise<unknown[]>((resolve, reject) => {
+        const entries = db.transaction(store).objectStore(store).getAll();
+        entries.onsuccess = () => resolve(entries.result);
+        entries.onerror = reject;
+      });
+    const entries = await Promise.all([read('gridSessions'), read('gridPolicies')]);
+    db.close();
+    return entries;
+  });
+  expect(records).toEqual([
+    [{ archived: true, sid: 'established', peer: 'peer', key: 'stored-key' }],
+    [{ psk: 'commissioned-key', revoked: ['lattice'], minFamilies: 2, failClosed: true }],
+  ]);
 });
 
 test('storage access errors show recovery controls instead of an endless loader', async ({

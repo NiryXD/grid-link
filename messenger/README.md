@@ -45,18 +45,14 @@ To add a device, choose **Import account**, select an armored private key (`.asc
 - Rejected-message quarantine; invalid inner signatures/context never enter the displayed history or plaintext cache. Only ciphertext is persisted locally.
 - Dark chat interface, signed avatar updates, optional profile editing, contact links, scannable QR codes, and desktop/mobile profile menus.
 
-## Grid Link (hybrid post-quantum key exchange)
+## Grid Link (hybrid key exchange)
 
-Conversations can be upgraded to **Grid Link** sessions for control-center ↔ substation links.
-Each session key combines **ML-KEM-768**, a **pre-shared AES-256 key** and a **simulated BB84 QKD**
-key, so the link stays secure while any one of them holds. When one fails, the link keeps
-running on the others. Details, the security argument and the demo steps are in
-[docs/gridlink.md](docs/gridlink.md).
+Conversations can use **Grid Link**, which combines **ML-KEM-768** and a **256-bit
+pre-shared key**. If a source becomes untrustworthy, the per-contact policy determines
+whether a new session can use the remaining source. See [the protocol and demo](docs/gridlink.md).
 
-```sh
-cd client && npm run qkd-sim     # simulated ETSI GS QKD 014 key manager on :4100
-cd client && npm run evaluate    # benchmarks and failure evaluation -> docs/eval/results.json
-```
+From `client/`, run `npm run evaluate` to regenerate the benchmarks or
+`npm run demo:gridlink` to drive two browsers through the policy scenarios.
 
 ## Checks
 

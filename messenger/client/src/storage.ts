@@ -1,7 +1,10 @@
 import { openDB } from 'idb';
 import { parseProfile } from './protocol';
 import type { Contact, StoredMessage, Vault } from './protocol';
+import { families } from './gridlink';
 import type { GridPolicy, Session } from './gridlink';
+export type StoredGridSession =
+  Session | { archived: true; sid: string; peer: string; key?: string };
 export interface RejectedMessage {
   row: StoredMessage;
   reason: string;
@@ -23,8 +26,8 @@ function notifyStorage(status: StorageStatus) {
 // Defer open so synchronous browser privacy/security errors also reach startup recovery.
 const db = Promise.resolve()
   .then(() =>
-    openDB('messenger-v1', 4, {
-      upgrade(db) {
+    openDB('messenger-v1', 5, {
+      upgrade(db, oldVersion, _newVersion, tx) {
         if (!db.objectStoreNames.contains('settings')) {
           db.createObjectStore('settings');
           db.createObjectStore('contacts');
@@ -38,6 +41,34 @@ const db = Promise.resolve()
         // keeps each identity's session keys apart.
         if (!db.objectStoreNames.contains('gridSessions')) db.createObjectStore('gridSessions');
         if (!db.objectStoreNames.contains('gridPolicies')) db.createObjectStore('gridPolicies');
+        if (oldVersion === 4) {
+          void (async () => {
+            const sessions = tx.objectStore('gridSessions');
+            for (let row = await sessions.openCursor(); row; row = await row.continue()) {
+              const { sid, peer, key, status } = row.value as Session;
+              // Keep only what is needed to read prior messages or require a new session.
+              if (status === 'pending') await row.delete();
+              else await row.update({ archived: true, sid, peer, key });
+            }
+            const policies = tx.objectStore('gridPolicies');
+            for (let row = await policies.openCursor(); row; row = await row.continue()) {
+              const { psk, revoked, minFamilies, failClosed } = row.value as GridPolicy;
+              await row.update({
+                psk,
+                revoked: revoked.filter((family) => families.includes(family)),
+                minFamilies: Math.min(minFamilies, families.length),
+                failClosed,
+              });
+            }
+          })().catch(() => {
+            void tx.done.catch(() => {});
+            try {
+              tx.abort();
+            } catch {
+              // The failing request may already have aborted the upgrade.
+            }
+          });
+        }
       },
       blocked() {
         notifyStorage('blocked');
@@ -168,7 +199,7 @@ export async function saveIdentity(
   await tx.done;
 }
 
-export async function gridSessions(owner: string): Promise<Session[]> {
+export async function gridSessions(owner: string): Promise<StoredGridSession[]> {
   const connection = await db;
   const range = IDBKeyRange.bound(owner + ':', owner + ':￿');
   return connection.getAll('gridSessions', range);

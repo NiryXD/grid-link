@@ -35,8 +35,8 @@ if errorlevel 1 (
 cls
 echo.
 echo   UT INTELLIGENCE  ^|  AGILE LINK
-echo   Every key rests on at least two independent locks: math (ML-KEM), physics (quantum key), shared secret (AES-256).
-echo   When one fails, the link moves to the others by policy. No new hardware, no outage.
+echo   Each session can use ML-KEM and a 256-bit pre-shared key.
+echo   Policy decides whether to send when one source is unavailable.
 echo.
 
 if /i "%~1"=="all" (
@@ -55,5 +55,5 @@ for %%N in (1 2 3 4 5) do (
         echo.
     )
 )
-echo   All five scenarios done. The link never went dark.
+echo   All five scenarios complete.
 pause >nul

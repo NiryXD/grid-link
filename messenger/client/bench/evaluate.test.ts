@@ -1,12 +1,11 @@
 // Evaluation for the report: speed of each step, message overhead, behaviour when key sources
-// fail, and how reliably the simulated QKD alarm catches an eavesdropper.
+// fail.
 // Run: npm run evaluate   (writes ../docs/eval/results.json)
-import { it } from 'vitest';
+import { expect, it } from 'vitest';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { cpus } from 'node:os';
 import * as pgp from 'openpgp';
 import { ml_kem768 } from '@noble/post-quantum/ml-kem.js';
-import { defaultFiber, runBB84 } from '../src/bb84';
 import {
   complete,
   decode,
@@ -19,34 +18,16 @@ import {
   respond,
   seal,
 } from '../src/gridlink';
-import type { DataMessage, Family, GridPolicy, QkdClient, RespMessage } from '../src/gridlink';
+import type { DataMessage, GridPolicy, InitMessage, RespMessage } from '../src/gridlink';
 import { canonical } from '../src/protocol';
 
 const a = 'A'.repeat(40),
   b = 'B'.repeat(40);
 const psk = newPsk();
 
-function kme(spy = 0): QkdClient {
-  const store = new Map<string, Uint8Array>();
-  return {
-    async getKey() {
-      const run = await runBB84({ ...defaultFiber, spy });
-      if (!run.ok) throw new Error(run.reason);
-      const keyId = crypto.randomUUID();
-      store.set(keyId, run.key!);
-      return { keyId, key: run.key! };
-    },
-    async getKeyById(_peer, keyId) {
-      const key = store.get(keyId);
-      if (!key) throw new Error('not found');
-      return key;
-    },
-  };
-}
-
-async function handshake(pa: GridPolicy, pb: GridPolicy, qkd?: QkdClient) {
-  const s = await initiate(a, b, pa, qkd);
-  const r = await respond(b, decode(encode(s.message)) as never, pb, qkd);
+async function handshake(pa: GridPolicy, pb: GridPolicy) {
+  const s = await initiate(a, b, pa);
+  const r = await respond(b, decode(encode(s.message)) as InitMessage, pb);
   const done = await complete(s.session, decode(encode(r.message)) as RespMessage, pa);
   return { alice: done, bob: r.session, init: s.message, resp: r.message };
 }
@@ -86,25 +67,21 @@ it('evaluates Grid Link', { timeout: 1800_000 }, async () => {
   speed.push(
     await time('ML-KEM-768 decapsulate', 500, () => ml_kem768.decapsulate(cipherText, secretKey)),
   );
-  speed.push(await time('BB84 simulation (4096 photons)', 200, () => runBB84()));
 
   // ---- full handshakes ----
   speed.push(await time('Handshake: ML-KEM + PSK', 200, () => handshake(policy, policy)));
   speed.push(
-    await time('Handshake: ML-KEM + PSK + QKD', 200, () => handshake(policy, policy, kme())),
+    await time('Fallback handshake: PSK only', 200, () =>
+      handshake({ ...policy, revoked: ['lattice'] }, policy),
+    ),
   );
-  speed.push(
-    await time('Failover handshake (QKD alarm)', 200, () => handshake(policy, policy, kme(0.6))),
-  );
-  const sample = await handshake(policy, policy, kme());
+  const sample = await handshake(policy, policy);
   const ctx = { messageId: crypto.randomUUID(), sender: a, recipient: b };
-  const text = 'Open breaker 7 at substation 12 at 14:00 and report load. '.repeat(3);
+  const text = 'Open breaker 7 at substation 12 at 14:00 and report load. '.repeat(3).trim();
   const sealedBody = await seal(sample.alice, ctx, text);
+  speed.push(await time('AES-256-GCM seal (message)', 2000, () => seal(sample.alice, ctx, text)));
   speed.push(
-    await time('AES-256-GCM seal (180-char message)', 2000, () => seal(sample.alice, ctx, text)),
-  );
-  speed.push(
-    await time('AES-256-GCM open (180-char message)', 2000, () =>
+    await time('AES-256-GCM open (message)', 2000, () =>
       open(sample.bob, ctx, decode(sealedBody) as DataMessage),
     ),
   );
@@ -153,21 +130,19 @@ it('evaluates Grid Link', { timeout: 1800_000 }, async () => {
 
   // ---- failure matrix: every combination of failed sources, both policies ----
   const failures = [];
-  for (let mask = 0; mask < 8; mask++) {
+  for (let mask = 0; mask < 2 ** families.length; mask++) {
     const failed = families.filter((_, i) => mask & (1 << i));
     for (const failClosed of [false, true]) {
-      const pa: GridPolicy = {
-        ...policy,
-        failClosed,
-        // lattice "fails" by operator revocation (a published break), the PSK by a leak being
-        // revoked, QKD by an eavesdropper tripping the alarm.
-        revoked: failed.filter((f) => f !== 'physics'),
-      };
       const r = await handshake(
-        pa,
+        { ...policy, failClosed, revoked: failed },
         { ...policy, failClosed },
-        kme(failed.includes('physics') ? 0.6 : 0),
       );
+      const expected =
+        failed.length === 0 ? 'secure' : failed.length === 1 && !failClosed ? 'degraded' : 'down';
+      expect(r.alice.status).toBe(expected);
+      expect(r.bob.status).toBe(expected);
+      expect(Boolean(r.alice.key)).toBe(expected !== 'down');
+      expect(r.alice.key).toBe(r.bob.key);
       failures.push({
         failed,
         failClosed,
@@ -186,54 +161,6 @@ it('evaluates Grid Link', { timeout: 1800_000 }, async () => {
     })),
   );
 
-  // ---- BB84 alarm: detection probability vs. eavesdropping, false alarms vs. noise ----
-  const trials = 400;
-  const spySweep = [];
-  for (const spy of [0, 0.05, 0.1, 0.15, 0.2, 0.3, 0.4, 0.6, 0.8, 1]) {
-    let alarms = 0,
-      qber = 0,
-      kept = 0;
-    for (let i = 0; i < trials; i++) {
-      const r = await runBB84({ ...defaultFiber, spy });
-      qber += r.qber;
-      if (!r.ok) alarms++;
-      else kept += r.keptBits;
-    }
-    spySweep.push({
-      spy,
-      meanQber: qber / trials,
-      alarmRate: alarms / trials,
-      meanKeptBits: kept / Math.max(1, trials - alarms),
-    });
-  }
-  const noiseSweep = [];
-  for (const noise of [0.01, 0.02, 0.022, 0.03, 0.04, 0.05, 0.06]) {
-    let alarms = 0,
-      qber = 0;
-    for (let i = 0; i < trials; i++) {
-      const r = await runBB84({ ...defaultFiber, noise });
-      qber += r.qber;
-      if (!r.ok) alarms++;
-    }
-    noiseSweep.push({ noise, meanQber: qber / trials, falseAlarmRate: alarms / trials });
-  }
-  console.table(spySweep);
-  console.table(noiseSweep);
-
-  // ---- end-to-end availability over many sessions with a randomly failing QKD link ----
-  let sessions = 0,
-    secure = 0,
-    withQkd = 0;
-  for (let i = 0; i < 300; i++) {
-    const tapped = Math.random() < 0.3;
-    const r = await handshake(policy, policy, kme(tapped ? 0.6 : 0));
-    sessions++;
-    if (r.alice.status === 'secure') secure++;
-    if (r.alice.families.includes('physics' as Family)) withQkd++;
-  }
-  const availability = { sessions, secure, withQkd, tappedShare: 0.3 };
-  console.log(availability);
-
   const out = new URL('../../docs/eval/', import.meta.url);
   await mkdir(out, { recursive: true });
   await writeFile(
@@ -250,9 +177,6 @@ it('evaluates Grid Link', { timeout: 1800_000 }, async () => {
         speed,
         sizes,
         failures,
-        spySweep,
-        noiseSweep,
-        availability,
       },
       null,
       2,

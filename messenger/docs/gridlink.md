@@ -1,123 +1,77 @@
-# Grid Link: hybrid key exchange for power-grid links
+# Grid Link protocol and operations
 
-Grid Link adds a session layer to the messenger for links between a control center and a
-substation. Each session key is derived from up to three **independent families** of key
-material, so the key stays secret while **any one** of them holds:
+Grid Link is an optional session layer for conversations. It combines an ephemeral
+ML-KEM-768 exchange with a 256-bit pre-shared key (PSK). The peer that already has a
+saved policy can answer automatically. Otherwise the recipient opens **Grid Link**
+and accepts manually.
 
-| Family | Source | Fails when |
-|---|---|---|
-| `lattice` | ML-KEM-768 (FIPS 203), fresh ephemeral key pair per session | a break in module-lattice math is published |
-| `symmetric` | 256-bit pre-shared key loaded at commissioning | the key leaks or is mis-provisioned |
-| `physics` | BB84 QKD key fetched from a key manager by key ID (**simulated**) | the fiber is tapped (alarm), the fiber is cut, or the key manager is unreachable |
+## Commission a link
 
-When a family fails, the operator ticks one box in the policy (or the QKD alarm drops it on its
-own). The next session runs on the families still standing, with no code change and no outage.
+1. Open the conversation and select **Grid Link** on both devices.
+2. Generate a PSK on one device and share the 64 hex characters out of band. Enter the
+   same PSK on the other device and save both policies.
+3. Select **Establish new session**. Compare the displayed key fingerprints on both
+   devices. The contact identity and key fingerprint should be verified over a trusted
+   channel.
+4. To retire a compromised source, revoke it in policy and establish a new session.
+   Configure fail-closed behavior on both peers when neither should send below the
+   required family count.
 
-## Handshake
+The policy requires one or two families. By default it requires two for **secure**.
+When one is available, the session is **degraded** if local policy permits it. With
+fail-closed enabled, falling below the threshold takes the session **down**. With no
+families available the session is always down. The threshold is the greater of the
+initiator's offer and the responder's local requirement when answering, and the
+greater of the initiator's offer and current local requirement when completing.
 
-Handshake messages are ordinary messenger messages, so they are already signed by both identity
-keys and bound to sender, recipient, conversation and message ID (see [protocol.md](protocol.md)).
-The message `body` is `gridlink1:` followed by canonical JSON.
+After a client upgrade, both peers need the current version to negotiate a new session.
+An older session is read-only. Messages from it remain readable on a device that retained
+its session key. Saved policies retain their PSK, supported revocations and fail-closed
+setting. A minimum above two becomes two.
 
-```
-Control center (A)                                         Substation (B)
-  ML-KEM keygen (ek, dk)
-  QKD: enc_keys(B) -> key_ID, k_q            [if the link has QKD]
-  init {sid, from A, to B, ek, psk: pskId, qkd: key_ID, revoked, min}  ------>
-                                                   families := not revoked by A or B
-                                                   ML-KEM encaps(ek) -> ct, k_m
-                                                   PSK: pskId matches? -> k_p
-                                                   QKD: dec_keys(A, key_ID) -> k_q
-                                                   K := Combine(init, resp, secrets)
-                <------  resp {sid, from B, to A, ct, families}
-  check families ⊆ offered, none revoked
-  decaps(ct, dk) -> k_m
-  K := Combine(init, resp, secrets)
-  data {sid, n, c}: AES-256-GCM(K, n, plaintext, AAD = {sid, messageId, sender, recipient})
-```
+## Wire format
 
-`pskId` is the first 64 bits of `SHA-256("gridlink-v1 psk-id\0" || psk)`. It lets the ends notice
-mismatched keys without revealing them (it is safe because a PSK is 256 random bits).
+The message body starts with `gridlink2:` followed by canonical JSON. Every current frame
+has `v: 2` and a session UUID `sid`. The outer message authenticates the sender and recipient.
 
-### Combiner
+| Frame | Additional fields |
+| --- | --- |
+| `init` | `from`, `to`, ML-KEM encapsulation key `ek`, `psk` identifier or null, `revoked`, `min` |
+| `resp` | `from`, `to`, ML-KEM ciphertext `ct` or null, agreed `families` |
+| `data` | AES-GCM nonce `n` and ciphertext with tag `c` |
 
-```
-ikm  = for f in [lattice, symmetric, physics] if f in resp.families:
-         utf8(f) || 0x00 || u16(len(secret_f)) || secret_f
-salt = SHA-256(canonical({init, resp}))
-K    = HKDF-SHA256(ikm, salt, info = "gridlink-v1 session key|" || families joined by ",", 32 bytes)
-```
+The agreed family names are `lattice` and `symmetric`. The responder excludes both
+peers' revocations and uses the PSK only if its identifier matches. The initiator
+decapsulates the ML-KEM ciphertext and checks the response against its offer and policy.
+The responder uses an empty family list when its policy takes the link down.
 
-Every available secret enters the HKDF input with a label and length, so `K` is unpredictable
-while any one input is unknown. The salt hashes the full transcript (both identities, the ML-KEM
-public key and ciphertext, the offered QKD key ID and the agreed family list), following the
-idea of binding ciphertexts in X-Wing and the IETF composite KEM drafts. A family list stripped
-in transit derives a different key, and the list is also covered by the OpenPGP signature.
+Each input to HKDF-SHA-256 is encoded as its family name, a zero byte, a two-byte
+big-endian length, and the secret. The family order is lattice, then symmetric. The
+salt is the SHA-256 hash of canonical `{init, resp}`. The HKDF info is
+`gridlink-v2 session key|` followed by the comma-separated response family list.
+The derived 32-byte key is used with AES-256-GCM. The associated data is canonical
+`{sid, messageId, sender, recipient}`, and every message uses a new random 12-byte nonce.
 
-### Status
+## Security boundaries
 
-| Families agreed | `failClosed = false` (default) | `failClosed = true` |
-|---|---|---|
-| ≥ `minFamilies` (default 2) | SECURE | SECURE |
-| 1 … `minFamilies − 1` | DEGRADED: link stays up, flagged | DOWN: sending refused |
-| 0 | DOWN | DOWN |
+The design aims to keep the inner message confidential if an agreed source remains
+secret. Authentication still depends on the messenger's RSA-4096 signatures at the time
+of the handshake. Device compromise exposes locally stored session keys. Key backups
+carry the messenger identity, while session keys remain in that browser. The protocol
+has no ratchet and has not been formally verified. See [the security model](security.md).
 
-The required count is the larger of the two ends' `minFamilies`.
+## Reproduce the demo and measurements
 
-## QKD key manager (simulated)
-
-`qkd-sim/server.ts` serves a subset of **ETSI GS QKD 014**, the REST interface real QKD hardware
-uses to hand keys to applications (`/api/v1/keys/{SAE}/enc_keys`, `dec_keys`, `status`). Every
-key comes from a BB84 run (`client/src/bb84.ts`) over a modelled fiber: 4096 photons, 2.2% line
-noise, a 200-bit error-rate test with a 5.5% alarm, and privacy amplification down to the
-`1 − 2h(Q)` secret fraction. `POST /qkd/sim/fiber {"spy": 0.6}` puts an intercept-resend
-eavesdropper on a share of the photons. Keys are delivered to the peer once.
-
-What is simulated, and what is not:
-- There are no photons. The BB84 statistics are modelled, error correction is treated as ideal,
-  and SHA-256 stands in for a universal-hash extractor.
-- Both KMEs run in one process, and SAEs identify themselves with a header instead of mutual
-  TLS. Real deployments use trusted-node KMEs on each site.
-- The built client is served by Phoenix, which has no `/qkd` route. There the QKD family reports
-  "unreachable" and links run on ML-KEM + PSK, which is itself a demonstration of failover.
-
-## Security argument (informal)
-
-- **Harvest now, decrypt later.** An adversary records today's OpenPGP ciphertext and later breaks
-  RSA. They learn the handshake and data bodies, but each data body is AES-256-GCM under `K`.
-  Recovering `K` needs every agreed family's secret, including the ML-KEM shared secret (hard
-  for a quantum adversary unless lattices fall), the PSK (never transmitted), and the QKD key
-  (never transmitted).
-- **One family broken.** If an attacker gets `k_m`, `k_p` or `k_q`, the other inputs still hide `K`.
-  The combiner test (`tests/gridlink.test.ts`) checks that changing any single secret changes `K`.
-- **Downgrade.** Families can only drop out, never be added. The response must be a subset of what
-  the initiator offered and did not revoke, the list is signed, and it is bound into the key.
-- **Authentication** still rests on the OpenPGP RSA-4096 signatures at handshake time. A future
-  RSA break enables active impersonation of *new* sessions, not decryption of recorded ones.
-  Replacing these signatures with ML-DSA is the main next step.
-- **Session key storage.** Session keys are kept in IndexedDB beside the device-secret-encrypted
-  vault, so history can be decrypted again. This matches the messenger's existing model: it does
-  not protect against an attacker who can read browser storage. Session keys are not in backups,
-  so Grid Link history shows as "session key is not on this device" on a newly imported device.
-
-## Running the demo
+Start the [messenger server and client](../README.md#run-locally) and install Chromium
+with `npx playwright install chromium` from `messenger/client`. Then run:
 
 ```sh
-cd client
-npm run qkd-sim          # simulated QKD key manager on :4100
-make server              # or, without Elixir/PostgreSQL: npm run mock-api (demo only, no auth checks)
-npm run dev              # :5173, proxies /api and /qkd
-npm run demo:gridlink    # optional: drives two browsers through every scenario, writes docs/img/
+npm run demo:gridlink
+npm run evaluate
 ```
 
-In a conversation, open **Grid Link** in the header. Generate a pre-shared key, give the same
-key to the other end and save the policy on both sides. Then press **Establish new session**.
-Use the eavesdropper slider and the revoke boxes to fail families one at a time.
-
-## Evaluation
-
-`npm run evaluate` writes `docs/eval/results.json`, and `python docs/eval/make_charts.py` draws
-the charts. On an i7-1260P with Node 24, a full three-family handshake takes 13 ms (median),
-against 43 ms for the messenger's existing RSA-4096 encrypt-and-sign of one message. All 16
-combinations of failed families and fail-open/fail-closed policy behave as the table above says.
-See the report for the full results.
+The demo creates two browser identities and exercises secure, degraded, fail-closed,
+and restored sessions. It saves screenshots in `docs/img/`. The benchmark checks all
+eight combinations of source availability and fail-open or fail-closed policy under
+the default threshold. It records the failure matrix, latency, and wire sizes in
+[`docs/eval/results.json`](eval/results.json).

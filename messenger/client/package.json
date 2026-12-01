@@ -14,7 +14,6 @@
     "format:check": "prettier --check .",
     "test:built": "node scripts/smoke-built.mjs",
     "evaluate": "vitest run bench",
-    "qkd-sim": "node ../qkd-sim/server.ts",
     "mock-api": "node scripts/mock-api.mjs",
     "demo:gridlink": "node scripts/demo-gridlink.mjs"
   },

@@ -45,7 +45,7 @@ const dataOf = (p: SignedProfile) => parseProfile(p.document, p.fingerprint);
 
 type GridView =
   | { kind: 'system'; text: string }
-  | { kind: 'data'; body: string; session: GridSession }
+  | { kind: 'data'; body: string; session?: GridSession }
   | { kind: 'locked'; text: string };
 // Grid Link bodies are sealed inside the 8000-character signed body, so plaintext gets less room.
 const gridBodyLimit = 5600;
@@ -59,6 +59,7 @@ function GridBody({ view, body }: { view?: GridView; body: string }) {
   if (!view) return <p>{body}</p>;
   if (view.kind === 'locked') return <p className="grid-locked">{view.text}</p>;
   if (view.kind === 'system') return <p>{view.text}</p>;
+  if (!view.session) return <p>{view.body}</p>;
   return (
     <>
       <p>{view.body}</p>
@@ -276,8 +277,7 @@ export default function App() {
   const [gridViews, setGridViews] = useState(new Map<string, GridView>());
   const [, setGridTick] = useState(0);
   const [gridPolicyDraft, setGridPolicyDraft] = useState<GridPolicy>(grid.defaultPolicy);
-  const [fiber, setFiber] = useState<{ spy: number; noise: number } | null>(null);
-  const gridSessions = useRef(new Map<string, GridSession>());
+  const gridSessions = useRef(new Map<string, store.StoredGridSession>());
   const gridRequests = useRef(new Map<string, InitMessage>());
   const [requestPeers, setRequestPeers] = useState<string[]>([]);
   const syncRequests = () => setRequestPeers([...gridRequests.current.keys()]);
@@ -888,6 +888,8 @@ export default function App() {
       const messageId = crypto.randomUUID();
       let body = draft.trim();
       const current = currentLink(selected);
+      if (!pendingSend && !current && archivedLink(selected))
+        throw new Error('Establish a new Grid Link session to send to this contact.');
       if (!pendingSend && current) {
         if (!current.key)
           throw new Error('Grid Link is down for this contact. Re-establish it in Grid Link.');
@@ -923,23 +925,26 @@ export default function App() {
       await sync();
     });
   }
-  // ---- Grid Link: hybrid ML-KEM + pre-shared key + QKD sessions carried in signed messages ----
-  function currentLink(peer: string) {
+  // ---- Grid Link: hybrid ML-KEM + pre-shared key sessions carried in signed messages ----
+  function activeGridSessions(peer: string) {
     return [...gridSessions.current.values()]
-      .filter((s) => s.peer === peer && s.status !== 'pending')
-      .sort((x, y) => (x.createdAt < y.createdAt ? 1 : -1))[0];
+      .filter((s): s is GridSession => s.peer === peer && !('archived' in s))
+      .sort((x, y) => y.createdAt.localeCompare(x.createdAt));
+  }
+  function currentLink(peer: string) {
+    return activeGridSessions(peer).find((s) => s.status !== 'pending');
   }
   function latestLink(peer: string) {
-    return [...gridSessions.current.values()]
-      .filter((s) => s.peer === peer)
-      .sort((x, y) => (x.createdAt < y.createdAt ? 1 : -1))[0];
+    return activeGridSessions(peer)[0] ?? archivedLink(peer);
+  }
+  function archivedLink(peer: string) {
+    return [...gridSessions.current.values()].find((s) => s.peer === peer && 'archived' in s);
   }
   async function saveGridSession(session: GridSession) {
     gridSessions.current.set(session.sid, session);
     await store.putGridSession(vaultRef.current!.fingerprint, session);
     setGridTick((n) => n + 1);
   }
-  const gridQkd = () => grid.httpQkd(vaultRef.current!.fingerprint);
   async function postBody(peer: string, body: string) {
     const self = vaultRef.current!.fingerprint;
     const data: MessageData = {
@@ -957,12 +962,7 @@ export default function App() {
   }
   async function acceptGrid(init: InitMessage, policy: GridPolicy) {
     const self = vaultRef.current!.fingerprint;
-    const { session, message } = await grid.respond(
-      self,
-      init,
-      policy,
-      policy.qkd ? gridQkd() : undefined,
-    );
+    const { session, message } = await grid.respond(self, init, policy);
     await saveGridSession(session);
     gridRequests.current.delete(session.peer);
     syncRequests();
@@ -1006,18 +1006,26 @@ export default function App() {
           });
         } else if (msg.t === 'resp') {
           let session = gridSessions.current.get(msg.sid);
-          if (m.recipient === self && session?.status === 'pending') {
+          if (
+            m.recipient === self &&
+            session &&
+            !('archived' in session) &&
+            session.status === 'pending'
+          ) {
             const policy = (await store.gridPolicy(self, peer)) ?? grid.defaultPolicy;
             session = await grid.complete(session, msg, policy);
             await saveGridSession(session);
           }
           views.set(key, {
             kind: 'system',
-            text: session ? describeLink(session) : 'Grid Link answer (session not on this device)',
+            text:
+              session && !('archived' in session)
+                ? describeLink(session)
+                : 'Grid Link answer (session not on this device)',
           });
         } else {
           const session = gridSessions.current.get(msg.sid);
-          if (!session?.key) {
+          if (!session?.key || session.peer !== peer || 'archived' in session !== (msg.v === 1)) {
             views.set(key, {
               kind: 'locked',
               text: 'Grid Link message: the session key is not on this device',
@@ -1025,7 +1033,11 @@ export default function App() {
             continue;
           }
           const context = { messageId: m.message_id, sender: m.sender, recipient: m.recipient };
-          views.set(key, { kind: 'data', body: await grid.open(session, context, msg), session });
+          views.set(key, {
+            kind: 'data',
+            body: await grid.open(session, context, msg),
+            session: 'archived' in session ? undefined : session,
+          });
         }
       } catch (error) {
         views.set(key, {
@@ -1041,10 +1053,6 @@ export default function App() {
     const self = vaultRef.current!.fingerprint;
     setGridPolicyDraft((await store.gridPolicy(self, selected!)) ?? grid.defaultPolicy);
     setModal('gridlink');
-    fetch('/qkd/sim/fiber')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => setFiber(data?.fiber ?? null))
-      .catch(() => setFiber(null));
   }
   function checkPolicy(policy: GridPolicy) {
     if (policy.psk) grid.parsePsk(policy.psk);
@@ -1062,12 +1070,7 @@ export default function App() {
       const self = vaultRef.current!.fingerprint;
       const policy = checkPolicy(gridPolicyDraft);
       await store.putGridPolicy(self, selected!, policy);
-      const { session, message } = await grid.initiate(
-        self,
-        selected!,
-        policy,
-        policy.qkd ? gridQkd() : undefined,
-      );
+      const { session, message } = await grid.initiate(self, selected!, policy);
       await saveGridSession(session);
       await postBody(selected!, grid.encode(message));
       setModal(null);
@@ -1083,14 +1086,6 @@ export default function App() {
       await acceptGrid(request, policy);
       setModal(null);
     });
-  }
-  async function tapFiber(spy: number) {
-    const response = await fetch('/qkd/sim/fiber', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ spy }),
-    }).catch(() => null);
-    if (response?.ok) setFiber((await response.json()).fiber);
   }
   function editProfile() {
     setAccountMenuOpen(false);
@@ -1146,10 +1141,12 @@ export default function App() {
     export: 'Export keys',
     gridlink: 'Grid Link',
   };
-  const link = selected ? latestLink(selected) : undefined;
+  const latest = selected ? latestLink(selected) : undefined;
+  const needsNewLink = latest && 'archived' in latest;
+  const link = latest && !('archived' in latest) ? latest : undefined;
   function previewOf(m: OpenMessage) {
     const view = gridViews.get(m.sender + ':' + m.message_id);
-    if (!view) return m.data.body.startsWith(grid.prefix) ? 'Grid Link' : m.data.body;
+    if (!view) return grid.isGridBody(m.data.body) ? 'Grid Link' : m.data.body;
     return view.kind === 'data' ? view.body : view.text;
   }
   function switchAuth(mode: 'choose' | 'import' | 'unlock') {
@@ -1516,7 +1513,7 @@ export default function App() {
                 <button
                   type="button"
                   className={`gridlink-chip ${link ? 'status-' + link.status : ''}`}
-                  title="Hybrid ML-KEM + pre-shared key + QKD session"
+                  title="Hybrid ML-KEM and pre-shared key session"
                   onClick={openGridLink}
                 >
                   <Zap size={14} />
@@ -1877,8 +1874,8 @@ export default function App() {
           {modal === 'gridlink' && active && (
             <div className="gridlink-panel">
               <p className="field-note">
-                Each session key combines ML-KEM-768, a pre-shared AES-256 key and a simulated QKD
-                key. It stays secret while any one of them holds.
+                A session can combine ML-KEM-768 with a 256-bit pre-shared key. Either source can
+                protect the session if its secret remains private.
               </p>
               {link ? (
                 <div className={`gridlink-status status-${link.status}`}>
@@ -1902,7 +1899,11 @@ export default function App() {
                   )}
                 </div>
               ) : (
-                <p className="field-note">No Grid Link session with this contact yet.</p>
+                <p className="field-note">
+                  {needsNewLink
+                    ? 'Establish a new session to resume sending on this link.'
+                    : 'No Grid Link session with this contact yet.'}
+                </p>
               )}
               <label>
                 Pre-shared key (64 hex characters, shared out of band)
@@ -1924,16 +1925,6 @@ export default function App() {
                     Generate
                   </button>
                 </div>
-              </label>
-              <label className="check-row">
-                <input
-                  type="checkbox"
-                  checked={gridPolicyDraft.qkd}
-                  onChange={(e) =>
-                    setGridPolicyDraft({ ...gridPolicyDraft, qkd: e.target.checked })
-                  }
-                />
-                This link has a QKD fiber
               </label>
               <fieldset className="gridlink-revoke">
                 <legend>Revoke a family (policy switch, no code change)</legend>
@@ -1965,7 +1956,6 @@ export default function App() {
                 >
                   <option value={1}>1</option>
                   <option value={2}>2</option>
-                  <option value={3}>3</option>
                 </select>
               </label>
               <label className="check-row">
@@ -1978,19 +1968,6 @@ export default function App() {
                 />
                 Fail closed (refuse to send below that number)
               </label>
-              {fiber && (
-                <label>
-                  Demo: eavesdropper on the fiber ({Math.round(fiber.spy * 100)}% of photons)
-                  <input
-                    type="range"
-                    min={0}
-                    max={100}
-                    step={10}
-                    value={Math.round(fiber.spy * 100)}
-                    onChange={(e) => void tapFiber(Number(e.target.value) / 100)}
-                  />
-                </label>
-              )}
               <div className="gridlink-actions">
                 <button
                   type="button"
